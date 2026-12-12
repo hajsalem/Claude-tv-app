@@ -54,6 +54,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --cleanup-tag --yes || true
+          sleep 5   # let GitHub finish removing the old tag, or the new release can stay a draft
           files="claude-tv.apk wheel-remote.apk"
           if ls wheel/build/previews/*.png >/dev/null 2>&1; then
             (cd wheel/build/previews && zip -q ../../../wheel-previews.zip *.png)
@@ -63,3 +64,6 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Claude TV + Wheel Remote (build ${{ github.run_number }})" \
             --notes "Built from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. claude-tv.apk is for Android TV; wheel-remote.apk is the click-wheel music remote for phones."
+          # If publishing raced the tag deletion anyway, publish the leftover draft.
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '[.[] | select(.draft)][0].id // empty')
+          if [ -n "$id" ]; then gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -f tag_name=latest > /dev/null; fi

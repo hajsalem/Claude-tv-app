@@ -48,11 +48,13 @@ import app.wheelremote.ScreenView.Item;
 import app.wheelremote.ScreenView.ListPage;
 
 public class MainActivity extends Activity
-        implements MediaHub.Listener, ClickWheelView.Listener, ScreenView.Status, NowPlayingPage.Modes, WorkoutPanel.Listener {
+        implements MediaHub.Listener, ClickWheelView.Listener, ScreenView.Status, NowPlayingPage.Modes, WorkoutPanel.Listener, Pro.Ui {
 
     private static final String[] LEVELS = {"Low", "Medium", "High"};
     private static final String[] SPEEDS = {"Slow", "Normal", "Fast"};
     private static final String[] LAYOUTS = {"Low", "Centered"};
+    /** Classic White and Black are free; the rest come with Pro. */
+    private static final int FREE_THEMES = 2;
     private static final String[] TEXT_SIZES = {"Small", "Medium", "Large"};
     private static final int[] STEPS_PER_REV = {14, 20, 28};
 
@@ -61,6 +63,8 @@ public class MainActivity extends Activity
     private SpotifyApi spotify;
     private ShuffleKeeper keeper;
     private QueueTrimmer trimmer;
+    private Pro pro;
+    private ListPage proPage;
     private Clicker clicker;
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -101,6 +105,7 @@ public class MainActivity extends Activity
         spotify = core.spotify;
         keeper = core.shuffle;
         trimmer = core.trimmer;
+        pro = core.pro;
         clicker = new Clicker(this);
 
         buildUi();
@@ -115,6 +120,8 @@ public class MainActivity extends Activity
         hub.addListener(this);
         keeper.setUi(uiHook);
         trimmer.setUi(uiHook);
+        pro.setUi(this);
+        pro.refresh();
         hub.start();
         screen.reloadAll();
     }
@@ -131,6 +138,7 @@ public class MainActivity extends Activity
         hub.removeListener(this);
         keeper.setUi(null);
         trimmer.setUi(null);
+        pro.setUi(null);
         workout.save();
         super.onStop();
     }
@@ -211,6 +219,67 @@ public class MainActivity extends Activity
         });
     }
 
+    // --- Pro ------------------------------------------------------------------------------------
+
+    private int themeIndex() {
+        int t = prefs.getInt("theme", 0);
+        return t >= FREE_THEMES && !pro.has() ? 0 : t;
+    }
+
+    /** A menu row that opens its page with Pro, or the Pro page without. */
+    private Item proItem(String label, Runnable open) {
+        if (pro.has()) return new Item(label).arrow().action(open);
+        return new Item(label).detail("Pro").action(() -> screen.push(proPage));
+    }
+
+    private void openSpotify() {
+        if (pro.has()) screen.push(spotifyPage);
+        else screen.push(proPage);
+    }
+
+    private List<Item> proItems() {
+        List<Item> l = new ArrayList<>();
+        if (pro.has()) {
+            l.add(new Item("Pro is unlocked").sub(Pro.personalBuild() ? "Personal build: everything is on" : "Thank you!"));
+        } else {
+            String price = pro.price();
+            l.add(new Item("Unlock Pro").detail(price)
+                    .sub(pro.isPending() ? "Payment pending" : "One-time purchase. No ads, no subscription")
+                    .action(() -> pro.buy(this)));
+        }
+        l.add(new Item("All 6 themes").sub("Silver, Red, Blue and Midnight too"));
+        l.add(new Item("Unlimited workouts").sub("Push, Pull, Legs, Cardio, Rest day…"));
+        l.add(new Item("Remove songs from Up Next").sub("Just for this playback"));
+        l.add(new Item("Search").sub("Find and play songs"));
+        l.add(new Item("Library").sub("Browse your music apps' playlists"));
+        l.add(new Item("Spotify Up Next & playlists").sub("With your Spotify account"));
+        l.add(new Item("Keep shuffle on").sub("Across playlist changes"));
+        if (!pro.has()) l.add(new Item("Restore purchase").sub("Bought it before? Check again").action(pro::restore));
+        return l;
+    }
+
+    @Override
+    public void proChanged() {
+        applySettings();
+        screen.reloadAll();
+    }
+
+    @Override
+    public void proMessage(String text) {
+        screen.showMessage(text);
+    }
+
+    @Override
+    public boolean workoutsUnlimited() {
+        return pro.has();
+    }
+
+    @Override
+    public void onWorkoutNeedsPro() {
+        if (workout.isEditing()) workout.setEditing(false);
+        screen.push(proPage);
+    }
+
     // --- WorkoutPanel.Listener ----------------------------------------------------------------
 
     @Override
@@ -231,7 +300,7 @@ public class MainActivity extends Activity
     }
 
     private void applySettings() {
-        Theme theme = Theme.get(prefs.getInt("theme", 0));
+        Theme theme = Theme.get(themeIndex());
         screen.setTheme(theme);
         wheel.setTheme(theme);
         workout.setTheme(theme);
@@ -303,6 +372,7 @@ public class MainActivity extends Activity
         ListPage themes = new ListPage("Theme", false, this::themeItems);
         spotifyPage = new ListPage("Spotify", true, this::spotifyItems);
         settingsPage = new ListPage("Settings", false, () -> settingsItems(themes));
+        proPage = new ListPage("ClickWheel Pro", true, this::proItems);
 
         ListPage rootPage = new ListPage("ClickWheel", false, () -> {
             List<Item> l = new ArrayList<>();
@@ -310,8 +380,8 @@ public class MainActivity extends Activity
                 l.add(new Item("Allow access").detail("Needed").action(this::openAccessSettings));
             }
             l.add(new Item("Now Playing").arrow().action(() -> screen.push(nowPlaying)));
-            l.add(new Item("Search").arrow().action(() -> screen.push(new SearchPage())));
-            l.add(new Item("Library").arrow().action(() -> screen.push(library)));
+            l.add(proItem("Search", () -> screen.push(new SearchPage())));
+            l.add(proItem("Library", () -> screen.push(library)));
             l.add(new Item("Up Next").arrow().action(() -> screen.push(upNextPage)));
             l.add(new Item("Recently Played").arrow().action(() -> screen.push(history)));
             int sh = shuffle();
@@ -322,6 +392,7 @@ public class MainActivity extends Activity
                     .action(() -> setRepeat((Math.max(0, repeat()) + 1) % 3)));
             l.add(new Item("Sources").arrow().action(() -> screen.push(sources)));
             l.add(new Item("Settings").arrow().action(() -> screen.push(settingsPage)));
+            if (!pro.has()) l.add(new Item("Get ClickWheel Pro").arrow().action(() -> screen.push(proPage)));
             return l;
         });
         screen.setRoot(rootPage);
@@ -377,9 +448,10 @@ public class MainActivity extends Activity
 
         // 2) Spotify: read the queue from the Web API if connected.
         if (MediaHub.SPOTIFY.equals(pkg)) {
-            if (!spotify.isConnected()) {
-                l.add(new Row(new Item("Spotify doesn't share its queue").sub("Connect your account to see Up Next"), null));
-                l.add(new Row(new Item("Connect Spotify").arrow().action(() -> screen.push(spotifyPage)), null));
+            if (!spotify.isConnected() || !pro.has()) {
+                l.add(new Row(new Item("Spotify doesn't share its queue").sub(pro.has()
+                        ? "Connect your account to see Up Next" : "Spotify Up Next is part of Pro"), null));
+                l.add(new Row(new Item("Connect Spotify").arrow().action(() -> openSpotify()), null));
                 return l;
             }
             Track now = spotify.nowPlaying();
@@ -461,7 +533,10 @@ public class MainActivity extends Activity
                         it.action(() -> toggle(key, song));
                         it.onHold(() -> toggle(key, song));
                     } else {
-                        it.onHold(() -> startSelect(key, song));
+                        it.onHold(() -> {
+                            if (pro.has()) startSelect(key, song);
+                            else screen.push(proPage);
+                        });
                     }
                 }
                 l.add(it);
@@ -470,7 +545,11 @@ public class MainActivity extends Activity
                 l.add(new Item("Cancel").action(this::stopSelect));
             } else {
                 if (songs > 0) l.add(new Item("Remove songs…").sub("Skip songs in this playback only")
-                        .action(() -> startSelect(null, null)));
+                        .detail(pro.has() ? null : "Pro")
+                        .action(() -> {
+                            if (pro.has()) startSelect(null, null);
+                            else screen.push(proPage);
+                        }));
                 int gone = trimmer.count();
                 if (gone > 0) {
                     l.add(new Item("Restore removed songs")
@@ -599,7 +678,12 @@ public class MainActivity extends Activity
         int cur = prefs.getInt("theme", 0);
         for (int i = 0; i < Theme.ALL.length; i++) {
             final int idx = i;
-            l.add(new Item(Theme.ALL[i].name).detail(i == cur ? "✓" : null).action(() -> {
+            boolean locked = i >= FREE_THEMES && !pro.has();
+            l.add(new Item(Theme.ALL[i].name).detail(locked ? "Pro" : i == cur ? "✓" : null).action(() -> {
+                if (idx >= FREE_THEMES && !pro.has()) {
+                    screen.push(proPage);
+                    return;
+                }
                 prefs.edit().putInt("theme", idx).apply();
                 applySettings();
                 screen.reloadAll();
@@ -610,7 +694,9 @@ public class MainActivity extends Activity
 
     private List<Item> settingsItems(ListPage themes) {
         List<Item> l = new ArrayList<>();
-        l.add(new Item("Theme").detail(Theme.get(prefs.getInt("theme", 0)).name).arrow()
+        l.add(new Item("ClickWheel Pro").detail(pro.has() ? "On" : "Get").arrow()
+                .action(() -> screen.push(proPage)));
+        l.add(new Item("Theme").detail(Theme.get(themeIndex()).name).arrow()
                 .action(() -> screen.push(themes)));
         l.add(toggle("Clicker", "sound", true));
         l.add(cycle("Click volume", "click_volume", LEVELS));
@@ -622,9 +708,10 @@ public class MainActivity extends Activity
         l.add(toggle("Workout card", "workout_on", true));
         l.add(cycle("Workout text", "workout_size", TEXT_SIZES));
         l.add(toggle("Keep screen on", "keep_on", false));
-        l.add(toggle("Keep shuffle on", "keep_shuffle", true));
+        l.add(pro.has() ? toggle("Keep shuffle on", "keep_shuffle", true)
+                : new Item("Keep shuffle on").detail("Pro").action(() -> screen.push(proPage)));
         l.add(new Item("Spotify Up Next").detail(spotify.isConnected() ? "On" : "Off").arrow()
-                .action(() -> screen.push(spotifyPage)));
+                .action(() -> openSpotify()));
         l.add(new Item("Notification access").detail(hub.hasAccess() ? "On" : "Off")
                 .action(this::openAccessSettings));
         return l;
@@ -757,7 +844,7 @@ public class MainActivity extends Activity
             return;
         }
         if (component == null) {
-            screen.push(spotifyPage);
+            openSpotify();
             return;
         }
         LibraryBrowser b = new LibraryBrowser(this, component);
@@ -782,7 +869,7 @@ public class MainActivity extends Activity
                             .sub("It only lets approved apps (like Android Auto) browse"));
                     if (MediaHub.SPOTIFY.equals(pkg)) {
                         l.add(new Item(spotify.isConnected() ? "Reconnect Spotify for playlists" : "Use your Spotify account")
-                                .arrow().action(() -> screen.push(spotifyPage)));
+                                .arrow().action(() -> openSpotify()));
                     }
                 } else {
                     l.add(new Item("Couldn't open this").sub(st.error));

@@ -37,6 +37,12 @@ final class WorkoutPanel extends LinearLayout {
 
         /** A line was ticked or unticked (for the click sound). */
         void onWorkoutTick();
+
+        /** More than one workout is a Pro feature. */
+        boolean workoutsUnlimited();
+
+        /** Tried to add a workout without Pro. */
+        void onWorkoutNeedsPro();
     }
 
     private static final float[] SIZES = {14f, 17f, 21f};
@@ -306,7 +312,7 @@ final class WorkoutPanel extends LinearLayout {
 
     // --- switching, adding, renaming, deleting ------------------------------------------------
 
-    private static final int GROUP_PICK = 1, ID_RENAME = 1000, ID_DELETE = 1001, ID_OTHER = 1002, ID_PRESET = 2000;
+    private static final int GROUP_PICK = 1, ID_RENAME = 1000, ID_DELETE = 1001, ID_OTHER = 1002, ID_NEEDS_PRO = 1003, ID_PRESET = 2000;
 
     private void showWorkoutMenu(View anchor) {
         PopupMenu pm = new PopupMenu(getContext(), anchor);
@@ -315,9 +321,13 @@ final class WorkoutPanel extends LinearLayout {
             m.add(GROUP_PICK, i, i, workouts.all.get(i).name).setCheckable(true).setChecked(i == workouts.currentIndex());
         }
         m.setGroupCheckable(GROUP_PICK, true, true);
-        SubMenu add = m.addSubMenu(0, 0, 500, "New workout…");
-        for (int i = 0; i < PRESETS.length; i++) add.add(0, ID_PRESET + i, i, PRESETS[i]);
-        add.add(0, ID_OTHER, PRESETS.length, "Other name…");
+        if (listener == null || listener.workoutsUnlimited()) {
+            SubMenu add = m.addSubMenu(0, 0, 500, "New workout…");
+            for (int i = 0; i < PRESETS.length; i++) add.add(0, ID_PRESET + i, i, PRESETS[i]);
+            add.add(0, ID_OTHER, PRESETS.length, "Other name…");
+        } else {
+            m.add(0, ID_NEEDS_PRO, 500, "New workout… (Pro)");
+        }
         m.add(0, ID_RENAME, 501, "Rename “" + workouts.current().name + "”…");
         m.add(0, ID_DELETE, 502, workouts.all.size() > 1 ? "Delete “" + workouts.current().name + "”…" : "Clear this workout…");
         pm.setOnMenuItemClickListener(item -> {
@@ -328,6 +338,8 @@ final class WorkoutPanel extends LinearLayout {
                 refresh();
             } else if (id >= ID_PRESET && id < ID_PRESET + PRESETS.length) {
                 addWorkout(PRESETS[id - ID_PRESET]);
+            } else if (id == ID_NEEDS_PRO) {
+                listener.onWorkoutNeedsPro();
             } else if (id == ID_OTHER) {
                 askName("New workout", "", this::addWorkout);
             } else if (id == ID_RENAME) {

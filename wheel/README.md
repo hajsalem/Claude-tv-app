@@ -119,6 +119,27 @@ its *User Management*. If you get "Spotify refused", add your account there.
 - Pressing Play when no app has an active session sends a normal "play" media key, which
   usually resumes the last music app.
 
+## Free and Pro
+
+The Google Play version is free, with a one-time **Pro** unlock (in-app product id
+`pro_unlock`, bought through Google Play billing).
+
+- **Free:** the click wheel, Now Playing, Up Next, Recently Played, shuffle and repeat,
+  Sources, the Classic White and Black themes, and one workout with ticking.
+- **Pro:** all 6 themes, unlimited workouts, removing songs from Up Next, Search, Library,
+  Spotify Up Next and playlists, and Keep shuffle on.
+
+Locked rows say *Pro* and open the Pro page (also under *Settings → ClickWheel Pro* and at
+the bottom of the main menu). Pro is remembered for offline use and checked with Google
+Play on every start, so a refund takes it away again.
+
+Builds:
+
+- `wheel-remote.apk` (the `personal` build type): sideload APK with everything unlocked.
+- `clickwheel-play.aab` (`bundleRelease`): the upload for Google Play, signed with the
+  private upload key from the repo secrets `UPLOAD_KEYSTORE_B64`, `UPLOAD_STORE_PASSWORD`,
+  `UPLOAD_KEY_ALIAS` and `UPLOAD_KEY_PASSWORD`. Without them CI skips it.
+
 ## Name
 
 The app is called **ClickWheel: Retro Music Remote** (app info, notification access, store
@@ -141,6 +162,7 @@ The package id stays `app.wheelremote`, so updates install over earlier builds.
 | `NowPlayingPage.java` | The Now Playing screen, with volume and scrubbing. |
 | `Clicker.java` | Synthesised click sounds (SoundPool) and haptics. |
 | `WorkoutPanel.java` | The workout card above the player: tick-off lines, workout switching, in-place editing. |
+| `Pro.java` | The one-time Pro unlock through Google Play billing. |
 | `Workouts.java` | The saved workouts and today's ticks. |
 | `Theme.java` | Colour themes. |
 | `MainActivity.java` | Glue: menus, settings, Spotify sign-in redirect. |

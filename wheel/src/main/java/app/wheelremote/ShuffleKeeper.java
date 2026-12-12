@@ -112,7 +112,7 @@ final class ShuffleKeeper implements MediaHub.Listener {
     }
 
     private boolean wanted() {
-        return prefs.getBoolean("keep_shuffle", true) && prefs.getBoolean("shuffle_wanted", false);
+        return Pro.has(prefs) && prefs.getBoolean("keep_shuffle", true) && prefs.getBoolean("shuffle_wanted", false);
     }
 
     @Override

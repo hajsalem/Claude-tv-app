@@ -15,6 +15,7 @@ final class Core {
     final SpotifyApi spotify;
     final ShuffleKeeper shuffle;
     final QueueTrimmer trimmer;
+    final Pro pro;
 
     private Core(Context ctx) {
         Context app = ctx.getApplicationContext();
@@ -23,6 +24,7 @@ final class Core {
         spotify = new SpotifyApi(app);
         shuffle = new ShuffleKeeper(hub, spotify, prefs);
         trimmer = new QueueTrimmer(hub, spotify);
+        pro = new Pro(app, prefs);
     }
 
     /** Call on the main thread. */

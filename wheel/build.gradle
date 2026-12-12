@@ -12,6 +12,12 @@ android {
         targetSdk 35
         versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
         versionName "1.0." + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+        // Pro is bought through Google Play; personal builds have everything unlocked.
+        buildConfigField 'boolean', 'ALL_PRO', 'false'
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     // Same personal sideload key as the TV app, so CI builds install over each other.
@@ -22,15 +28,34 @@ android {
             keyAlias 'claudetv'
             keyPassword 'claudetv'
         }
+        // Google Play upload key: never in the repo. CI writes it from secrets
+        // (see .github/workflows/build.yml); without it the Play bundle isn't built.
+        if (System.getenv('UPLOAD_KEYSTORE')) {
+            upload {
+                storeFile file(System.getenv('UPLOAD_KEYSTORE'))
+                storePassword System.getenv('UPLOAD_STORE_PASSWORD')
+                keyAlias System.getenv('UPLOAD_KEY_ALIAS')
+                keyPassword System.getenv('UPLOAD_KEY_PASSWORD')
+            }
+        }
     }
 
     buildTypes {
+        // The Google Play build (bundleRelease): Pro must be bought.
         release {
             minifyEnabled false
+            if (System.getenv('UPLOAD_KEYSTORE')) signingConfig signingConfigs.upload
+        }
+        // The APK to install by hand: everything unlocked, sideload key.
+        personal {
+            initWith release
             signingConfig signingConfigs.personal
+            buildConfigField 'boolean', 'ALL_PRO', 'true'
+            matchingFallbacks = ['release']
         }
         debug {
             signingConfig signingConfigs.personal
+            buildConfigField 'boolean', 'ALL_PRO', 'true'
         }
     }
 
@@ -54,6 +79,8 @@ android {
 dependencies {
     // MediaControllerCompat: reading and setting shuffle/repeat on other apps' sessions.
     implementation 'androidx.media:media:1.7.0'
+    // Google Play billing for the one-time Pro unlock.
+    implementation 'com.android.billingclient:billing:8.0.0'
 
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.14.1'

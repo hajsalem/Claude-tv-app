@@ -135,6 +135,15 @@ public class PreviewRenderTest {
         String saved = new Workouts(ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)).current().text;
         org.junit.Assert.assertTrue("workout text not saved: " + saved, saved.endsWith("Face pulls 3 × 15"));
         shot(a, "11-workout-ticks");
+
+        // The free version: Pro features marked, and the Pro page.
+        Pro.testOverride = false;
+        a.proChanged(); idle(100);
+        for (int i = 0; i < 4; i++) { a.onMenu(); idle(100); }
+        shot(a, "12-free-menu");
+        wheel(a, 20); a.onSelect(); idle();     // Get ClickWheel Pro (last row)
+        shot(a, "13-pro");
+        Pro.testOverride = null;
     }
 
     static void wheel(MainActivity a, int steps) { for (int i = 0; i < Math.abs(steps); i++) a.onWheel(steps > 0 ? 1 : -1); }

@@ -133,6 +133,8 @@ public class ScreenView extends View {
         int sel, top;
         boolean selectPlayingOnShow;
         Runnable onShowHook, onHideHook;
+        int rowsOverride;           // rows that fit, when drawn in a smaller area
+        boolean focused = true;     // draw the highlight bar
 
         ListPage(String title, boolean twoLine, ItemSource source) {
             super(title);
@@ -539,7 +541,7 @@ public class ScreenView extends View {
 
     void drawList(ListPage page, Canvas c, RectF r) {
         List<Item> items = page.items;
-        int rows = page.twoLine ? 4 : 6;
+        int rows = page.rowsOverride > 0 ? page.rowsOverride : page.twoLine ? 4 : 6;
         float rowH = r.height() / rows;
         int n = items.size();
         if (n == 0) {
@@ -562,7 +564,7 @@ public class ScreenView extends View {
         for (int i = page.top; i < Math.min(n, page.top + rows); i++) {
             Item it = items.get(i);
             float y0 = r.top + (i - page.top) * rowH;
-            boolean selected = i == page.sel;
+            boolean selected = i == page.sel && page.focused;
             if (selected) {
                 fill.setColor(0xFF000000);     // opaque: the paint's alpha also applies to the gradient
                 fill.setShader(new LinearGradient(0, y0, 0, y0 + rowH, theme.hlTop, theme.hlBottom, Shader.TileMode.CLAMP));

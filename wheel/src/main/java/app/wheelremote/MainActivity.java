@@ -30,7 +30,16 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.os.SystemClock;
+import android.text.TextUtils;
+
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -265,6 +274,7 @@ public class MainActivity extends Activity
                 l.add(new Item("Allow access").detail("Needed").action(this::openAccessSettings));
             }
             l.add(new Item("Now Playing").arrow().action(() -> screen.push(nowPlaying)));
+            l.add(new Item("Search").arrow().action(() -> screen.push(new SearchPage())));
             l.add(new Item("Library").arrow().action(() -> screen.push(library)));
             l.add(new Item("My Lists").arrow().action(() -> screen.push(myLists)));
             l.add(new Item("Up Next").arrow().action(() -> screen.push(upNextPage)));
@@ -639,10 +649,7 @@ public class MainActivity extends Activity
 
     private void playItem(LibraryBrowser b, MediaBrowser.MediaItem item, boolean shuffle) {
         player.stop();
-        if (!b.play(item)) {
-            screen.showMessage("Couldn't play that");
-            return;
-        }
+        b.play(item, () -> screen.showMessage("Couldn't play that"));
         // The app becomes the playing session a moment later; then switch shuffle on.
         if (shuffle) {
             keeper.want();
@@ -729,6 +736,393 @@ public class MainActivity extends Activity
             screen.showMessage((why != null ? why + ". " : "") + "Opened it in Spotify");
         } catch (ActivityNotFoundException e) {
             screen.showMessage(why != null ? why : "Couldn't start Spotify");
+        }
+    }
+
+    // --- Search ---------------------------------------------------------------------------------
+
+    private static final String[] KEYS;
+
+    static {
+        List<String> k = new ArrayList<>();
+        k.add("Results");
+        for (char c = 'A'; c <= 'Z'; c++) k.add(String.valueOf(c));
+        for (char c = '0'; c <= '9'; c++) k.add(String.valueOf(c));
+        k.add("Space");
+        k.add("Del");
+        k.add("Keyboard");
+        KEYS = k.toArray(new String[0]);
+    }
+
+    /**
+     * Click-wheel search: scroll along a strip of letters at the bottom, press the centre to
+     * add one; results fill in above. Scroll back past A (to "Results") to go into them,
+     * Menu to come back to typing. Hold the centre to delete a letter.
+     */
+    private final class SearchPage extends ScreenView.Page {
+        final StringBuilder query = new StringBuilder();
+        int key = 1;                       // "A"
+        boolean inResults;
+        final ListPage results = new ListPage("", true, this::resultItems);
+
+        boolean searching;
+        int generation;
+        List<Track> spTracks = Collections.emptyList();
+        List<SpotifyApi.Playlist> spLists = Collections.emptyList();
+        List<MediaBrowser.MediaItem> libItems;
+        LibraryBrowser browser;
+        String browserPkg;
+        final Runnable runSearch = this::runSearch;
+        final RectF box = new RectF();
+
+        SearchPage() {
+            super("Search");
+            results.rowsOverride = 3;
+            results.focused = false;
+        }
+
+        @Override
+        void onShow() {
+            // The playing app's own search, when it lets other apps browse (Spotify and
+            // YouTube Music don't, so don't bother asking them).
+            String pkg = hub.currentPackage();
+            if (pkg != null && !MediaHub.SPOTIFY.equals(pkg) && !MediaHub.YT_MUSIC.equals(pkg)) {
+                ComponentName cn = LibraryBrowser.findApps(MainActivity.this).get(pkg);
+                if (cn != null) {
+                    browser = new LibraryBrowser(MainActivity.this, cn);
+                    browserPkg = pkg;
+                }
+            }
+            results.reload();
+        }
+
+        @Override
+        void onHide() {
+            main.removeCallbacks(runSearch);
+            generation++;
+            if (browser != null) browser.disconnect();
+            browser = null;
+        }
+
+        @Override
+        void reload() {
+            results.reload();
+        }
+
+        @Override
+        boolean onWheel(int dir) {
+            if (inResults) return results.onWheel(dir);
+            key = (key + dir + KEYS.length) % KEYS.length;
+            return true;
+        }
+
+        @Override
+        void onSelect() {
+            if (inResults) {
+                results.onSelect();
+                return;
+            }
+            String k = KEYS[key];
+            switch (k) {
+                case "Results":
+                    if (query.length() == 0 || results.items.isEmpty()) {
+                        screen.showMessage("Type something first");
+                    } else {
+                        inResults = true;
+                        results.focused = true;
+                        results.sel = 0;
+                        results.top = 0;
+                    }
+                    return;
+                case "Space":
+                    if (query.length() > 0 && query.charAt(query.length() - 1) != ' ') query.append(' ');
+                    break;
+                case "Del":
+                    if (query.length() > 0) query.setLength(query.length() - 1);
+                    break;
+                case "Keyboard":
+                    openKeyboard();
+                    return;
+                default:
+                    query.append(k.toLowerCase());
+            }
+            queryChanged();
+        }
+
+        @Override
+        boolean onSelectLong() {
+            if (inResults) return results.onSelectLong();
+            if (query.length() == 0) return false;
+            query.setLength(query.length() - 1);
+            queryChanged();
+            return true;
+        }
+
+        @Override
+        boolean onBack() {
+            if (!inResults) return false;
+            inResults = false;
+            results.focused = false;
+            return true;
+        }
+
+        private void openKeyboard() {
+            EditText et = new EditText(MainActivity.this);
+            et.setSingleLine();
+            et.setText(query);
+            et.setSelection(et.length());
+            FrameLayout frame = new FrameLayout(MainActivity.this);
+            frame.setPadding(dp(22), dp(4), dp(22), 0);
+            frame.addView(et);
+            new AlertDialog.Builder(MainActivity.this)
+                    .setTitle("Search")
+                    .setView(frame)
+                    .setPositiveButton("Search", (d, w) -> {
+                        query.setLength(0);
+                        query.append(et.getText().toString().trim());
+                        queryChanged();
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            et.requestFocus();
+        }
+
+        private void queryChanged() {
+            main.removeCallbacks(runSearch);
+            generation++;
+            spTracks = Collections.emptyList();
+            spLists = Collections.emptyList();
+            libItems = null;
+            searching = !query.toString().trim().isEmpty() && (spotify.isConnected() || browser != null);
+            if (searching) main.postDelayed(runSearch, 700);
+            results.sel = 0;
+            results.top = 0;
+            results.reload();
+            screen.invalidate();
+        }
+
+        private void runSearch() {
+            String q = query.toString().trim();
+            if (q.isEmpty()) return;
+            final int gen = ++generation;
+            final int[] outstanding = {0};
+            Runnable oneDone = () -> {
+                if (gen != generation) return;
+                if (--outstanding[0] <= 0) searching = false;
+                results.reload();
+                screen.invalidate();
+            };
+            if (spotify.isConnected()) {
+                outstanding[0]++;
+                spotify.search(q, (tracks, playlists, error) -> {
+                    if (gen != generation) return;
+                    spTracks = tracks;
+                    spLists = playlists;
+                    oneDone.run();
+                });
+            }
+            if (browser != null) {
+                outstanding[0]++;
+                browser.search(q, (items, error) -> {
+                    if (gen != generation) return;
+                    libItems = items;
+                    oneDone.run();
+                });
+            }
+            if (outstanding[0] == 0) searching = false;
+        }
+
+        /** The app "Play “…”" asks: what's playing now, else the last app that played. */
+        private String playPkg() {
+            String pkg = hub.currentPackage();
+            if (pkg == null && !hub.history().isEmpty()) pkg = hub.history().get(0).pkg;
+            return pkg;
+        }
+
+        private List<Item> resultItems() {
+            List<Item> l = new ArrayList<>();
+            String q = query.toString().trim();
+            if (q.isEmpty()) return l;
+            String lq = q.toLowerCase();
+
+            String pkg = playPkg();
+            if (pkg != null) {
+                String label = hub.appLabel(pkg);
+                l.add(new Item("Play “" + q + "”").sub("Ask " + label + " to find it").action(() -> {
+                    player.stop();
+                    if (hub.playFromSearch(pkg, q)) screen.push(nowPlaying);
+                    else screen.showMessage("Couldn't ask " + label);
+                }));
+            }
+            if (libItems != null && browser != null) {
+                String label = hub.appLabel(browserPkg);
+                for (MediaBrowser.MediaItem mi : libItems) {
+                    CharSequence t = mi.getDescription().getTitle();
+                    CharSequence sub = mi.getDescription().getSubtitle();
+                    String title = t == null ? "" : t.toString();
+                    String by = sub == null ? "" : sub.toString();
+                    Item it = new Item(title).sub(by.isEmpty() ? label : by + " · " + label);
+                    if (mi.isBrowsable()) {
+                        it.arrow().action(() -> screen.push(browsePage(browser, mi.getMediaId(), title, browserPkg, mi, false)));
+                    } else {
+                        MyLists.Song song = new MyLists.Song(title, by, browserPkg, null);
+                        it.action(() -> {
+                            player.stop();
+                            if (browser == null) return;
+                            browser.play(mi, () -> screen.showMessage("Couldn't play that"));
+                            screen.push(nowPlaying);
+                        }).onHold(() -> addToList(song));
+                    }
+                    l.add(it);
+                }
+            }
+            for (Track t : spTracks) {
+                l.add(new Item(t.title).sub(t.artist + " · Spotify").action(() -> playSpotifyTrack(t))
+                        .onHold(() -> addToList(MyLists.Song.of(t))));
+            }
+            for (SpotifyApi.Playlist p : spLists) {
+                l.add(new Item(p.name).sub("Spotify playlist" + (p.owner.isEmpty() ? "" : " · " + p.owner)).arrow()
+                        .action(() -> screen.push(spotifyPlaylistPage(p))));
+            }
+            for (MyLists.MyList list : lists.all()) {
+                if (list.name.toLowerCase().contains(lq)) {
+                    l.add(new Item(list.name).sub("My List").arrow().action(() -> screen.push(new MyListPage(list))));
+                }
+                for (int i = 0; i < list.songs.size(); i++) {
+                    MyLists.Song s = list.songs.get(i);
+                    if (s.title.toLowerCase().contains(lq) || s.artist.toLowerCase().contains(lq)) {
+                        final int idx = i;
+                        l.add(new Item(s.title).sub(s.artist + " · " + list.name).action(() -> playList(list, idx)));
+                    }
+                }
+            }
+            for (Track t : hub.history()) {
+                if (t.title.toLowerCase().contains(lq) || t.artist.toLowerCase().contains(lq)) {
+                    l.add(new Item(t.title).sub(t.artist + " · Recently Played").action(() -> {
+                        player.stop();
+                        if (hub.playFromSearch(t.pkg, t.artist.isEmpty() ? t.title : t.title + " " + t.artist)) {
+                            screen.push(nowPlaying);
+                        }
+                    }).onHold(() -> addToList(MyLists.Song.of(t))));
+                }
+            }
+            if (searching) l.add(new Item("Searching…"));
+            return l;
+        }
+
+        private void playSpotifyTrack(Track t) {
+            player.stop();
+            screen.push(nowPlaying);
+            String q = t.artist.isEmpty() ? t.title : t.title + " " + t.artist;
+            if (spotify.hasFullAccess() && t.uri != null) {
+                spotify.playUris(Collections.singletonList(t.uri), 0, (ok, msg) -> {
+                    if (!ok && !hub.playFromSearch(MediaHub.SPOTIFY, q)) screen.showMessage(msg);
+                });
+            } else if (!hub.playFromSearch(MediaHub.SPOTIFY, q)) {
+                screen.showMessage("Couldn't ask Spotify");
+            }
+        }
+
+        @Override
+        void draw(ScreenView v, Canvas c, RectF r) {
+            Theme t = v.theme();
+            float pad = r.width() * 0.04f;
+            float qh = r.height() * 0.17f;
+            float sh = r.height() * 0.19f;
+
+            // Query box.
+            box.set(r.left + pad, r.top + pad * 0.6f, r.right - pad, r.top + pad * 0.6f + qh);
+            v.stroke.setColor(inResults ? t.barTrack : t.hlBottom);
+            v.stroke.setStrokeWidth(Math.max(1f, v.dp(1.2f)));
+            c.drawRoundRect(box, qh / 2, qh / 2, v.stroke);
+            float tx = box.left + qh * 0.45f;
+            float maxW = box.width() - qh * 0.9f;
+            if (query.length() == 0) {
+                v.regular.setTextSize(qh * 0.42f);
+                v.regular.setColor(t.subText);
+                c.drawText("Search", tx, ScreenView.baseline(box.centerY(), v.regular), v.regular);
+            } else {
+                v.bold.setTextSize(qh * 0.48f);
+                v.bold.setColor(t.text);
+                String shown = TextUtils.ellipsize(query.toString(), v.bold, maxW - v.dp(6), TextUtils.TruncateAt.START).toString();
+                float base = ScreenView.baseline(box.centerY(), v.bold);
+                c.drawText(shown, tx, base, v.bold);
+                tx += v.bold.measureText(shown);
+            }
+            if (!inResults && (SystemClock.uptimeMillis() / 530) % 2 == 0) {
+                v.fill.setColor(t.hlBottom);
+                c.drawRect(tx + v.dp(1.5f), box.centerY() - qh * 0.28f, tx + v.dp(3.5f), box.centerY() + qh * 0.28f, v.fill);
+            }
+            if (!inResults) v.requestFrame(530);
+
+            // Results.
+            RectF rr = new RectF(r.left, box.bottom + pad * 0.5f, r.right, r.bottom - sh);
+            if (query.length() == 0) {
+                v.regular.setTextSize(rr.height() * 0.085f);
+                v.regular.setColor(t.subText);
+                v.regular.setTextAlign(Paint.Align.CENTER);
+                float cy = rr.centerY();
+                c.drawText("Scroll to a letter, press the centre to add it", rr.centerX(), cy - rr.height() * 0.08f, v.regular);
+                c.drawText("Hold the centre to delete · \"Results\" is left of A", rr.centerX(), cy + rr.height() * 0.08f, v.regular);
+                v.regular.setTextAlign(Paint.Align.LEFT);
+            } else {
+                c.save();
+                c.clipRect(rr);
+                v.drawList(results, c, rr);
+                c.restore();
+            }
+
+            // Letter strip.
+            RectF sr = new RectF(r.left, r.bottom - sh, r.right, r.bottom);
+            v.fill.setColor(0xFF000000);
+            v.fill.setShader(new LinearGradient(0, sr.top, 0, sr.bottom, t.statusTop, t.statusBottom, Shader.TileMode.CLAMP));
+            c.drawRect(sr, v.fill);
+            v.fill.setShader(null);
+            v.regular.setTextSize(sh * 0.4f);
+            v.bold.setTextSize(sh * 0.46f);
+            float cellPad = sh * 0.32f;
+            // Lay out keys outward from the selected one, which stays in the middle.
+            float selW = keyWidth(v, KEYS[key], cellPad);
+            drawKey(v, c, KEYS[key], sr.centerX() - selW / 2, sr, selW, true, t);
+            float x = sr.centerX() + selW / 2;
+            for (int i = 1; x < sr.right; i++) {
+                String k = KEYS[(key + i) % KEYS.length];
+                float w = keyWidth(v, k, cellPad);
+                drawKey(v, c, k, x, sr, w, false, t);
+                x += w;
+            }
+            x = sr.centerX() - selW / 2;
+            for (int i = 1; x > sr.left; i++) {
+                String k = KEYS[((key - i) % KEYS.length + KEYS.length) % KEYS.length];
+                float w = keyWidth(v, k, cellPad);
+                x -= w;
+                drawKey(v, c, k, x, sr, w, false, t);
+            }
+        }
+
+        private float keyWidth(ScreenView v, String k, float pad) {
+            return (k.length() == 1 ? v.bold.measureText("W") : v.regular.measureText(k)) + pad * 2;
+        }
+
+        private void drawKey(ScreenView v, Canvas c, String k, float x, RectF sr, float w, boolean selected, Theme t) {
+            Paint p = k.length() == 1 ? v.bold : v.regular;
+            if (selected) {
+                box.set(x + v.dp(1), sr.top + sr.height() * 0.14f, x + w - v.dp(1), sr.bottom - sr.height() * 0.14f);
+                if (inResults) {
+                    v.stroke.setColor(t.hlBottom);
+                    v.stroke.setStrokeWidth(Math.max(1f, v.dp(1)));
+                    c.drawRoundRect(box, v.dp(6), v.dp(6), v.stroke);
+                } else {
+                    v.fill.setColor(0xFF000000);
+                    v.fill.setShader(new LinearGradient(0, box.top, 0, box.bottom, t.hlTop, t.hlBottom, Shader.TileMode.CLAMP));
+                    c.drawRoundRect(box, v.dp(6), v.dp(6), v.fill);
+                    v.fill.setShader(null);
+                }
+            }
+            p.setColor(selected && !inResults ? t.hlText : k.length() == 1 ? t.statusText : t.subText);
+            p.setTextAlign(Paint.Align.CENTER);
+            c.drawText(k, x + w / 2, ScreenView.baseline(sr.centerY(), p), p);
+            p.setTextAlign(Paint.Align.LEFT);
         }
     }
 

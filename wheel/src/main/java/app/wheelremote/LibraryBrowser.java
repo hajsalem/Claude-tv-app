@@ -10,7 +10,9 @@ import android.media.session.MediaController;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.media.MediaDescription;
 import android.service.media.MediaBrowserService;
+import android.support.v4.media.MediaBrowserCompat;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -47,6 +49,9 @@ final class LibraryBrowser {
     private final ComponentName component;
     private final Handler main = new Handler(Looper.getMainLooper());
     private MediaBrowser browser;
+    private MediaBrowserCompat searcher;     // search needs the androidx protocol
+    private boolean searcherReady, searcherFailed;
+    private final List<Runnable> searchWaiting = new ArrayList<>();
     private boolean connected, failed;
     private final List<Runnable> waiting = new ArrayList<>();
 
@@ -131,16 +136,94 @@ final class LibraryBrowser {
         });
     }
 
-    /** Ask the app to play an item from its library. */
-    boolean play(MediaBrowser.MediaItem item) {
-        if (!connected || browser == null || item.getMediaId() == null) return false;
-        try {
-            new MediaController(ctx, browser.getSessionToken()).getTransportControls()
-                    .playFromMediaId(item.getMediaId(), null);
-            return true;
-        } catch (RuntimeException e) {
-            return false;
+    /** The app's own search, if it offers one. items is null on error. */
+    void search(String query, Loaded cb) {
+        connectSearcher(() -> {
+            if (!searcherReady) {
+                cb.loaded(null, "refused");
+                return;
+            }
+            try {
+                searcher.search(query, null, new MediaBrowserCompat.SearchCallback() {
+                    @Override
+                    public void onSearchResult(String q, Bundle extras, List<MediaBrowserCompat.MediaItem> items) {
+                        List<MediaBrowser.MediaItem> out = new ArrayList<>();
+                        if (items != null) {
+                            for (MediaBrowserCompat.MediaItem it : items) {
+                                Object d = it.getDescription().getMediaDescription();
+                                if (d instanceof MediaDescription) {
+                                    out.add(new MediaBrowser.MediaItem((MediaDescription) d, it.getFlags()));
+                                }
+                            }
+                        }
+                        cb.loaded(out, null);
+                    }
+
+                    @Override
+                    public void onError(String q, Bundle extras) {
+                        cb.loaded(null, "no search");
+                    }
+                });
+            } catch (RuntimeException e) {
+                cb.loaded(null, "no search");
+            }
+        });
+    }
+
+    private void connectSearcher(Runnable then) {
+        if (searcherReady || searcherFailed) {
+            then.run();
+            return;
         }
+        searchWaiting.add(then);
+        if (searcher != null) return;
+        try {
+            searcher = new MediaBrowserCompat(ctx, component, new MediaBrowserCompat.ConnectionCallback() {
+                @Override
+                public void onConnected() {
+                    searcherReady = true;
+                    flushSearch();
+                }
+
+                @Override
+                public void onConnectionFailed() {
+                    searcherFailed = true;
+                    flushSearch();
+                }
+            }, null);
+            searcher.connect();
+            main.postDelayed(() -> {
+                if (!searcherReady && !searcherFailed) {
+                    searcherFailed = true;
+                    flushSearch();
+                }
+            }, 10_000);
+        } catch (RuntimeException e) {
+            searcherFailed = true;
+            flushSearch();
+        }
+    }
+
+    private void flushSearch() {
+        List<Runnable> run = new ArrayList<>(searchWaiting);
+        searchWaiting.clear();
+        for (Runnable r : run) r.run();
+    }
+
+    /** Ask the app to play an item from its library; onFail runs if it couldn't. */
+    void play(MediaBrowser.MediaItem item, Runnable onFail) {
+        connect(() -> {
+            if (!connected || browser == null || item.getMediaId() == null) {
+                onFail.run();
+                return;
+            }
+            try {
+                new MediaController(ctx, browser.getSessionToken()).getTransportControls()
+                        .playFromMediaId(item.getMediaId(), null);
+            } catch (RuntimeException e) {
+                onFail.run();
+            }
+        });
     }
 
     void disconnect() {
@@ -155,5 +238,15 @@ final class LibraryBrowser {
         browser = null;
         connected = false;
         failed = false;
+        searchWaiting.clear();
+        if (searcher != null) {
+            try {
+                searcher.disconnect();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        searcher = null;
+        searcherReady = false;
+        searcherFailed = false;
     }
 }

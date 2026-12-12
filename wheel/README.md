@@ -44,6 +44,16 @@ shows media controls in the notification shade.
     (*Settings → Spotify Up Next*) and the queue is read from Spotify's Web API instead.
     Selecting a song there skips forward to it.
 - **Recently Played:** every song the app has seen play since it was opened.
+- **Search:** like the classic players: scroll along the strip of letters at the bottom
+  and press the centre to add one (hold the centre to delete; *Keyboard* opens the phone
+  keyboard). Results fill in above. Scroll back past **A** to *Results* and press the
+  centre to go into them; Menu goes back to typing. Results include:
+  - **Play "…"**, which asks the playing app to find and play the best match (works
+    with YouTube Music, which shares no search results);
+  - the playing app's own search results, for apps that allow it (not Spotify or
+    YouTube Music);
+  - Spotify songs and playlists, with your account connected;
+  - matches in My Lists and Recently Played.
 - **My Lists:** your own numbered song lists, played in the order you set.
   - **Add a song:** hold the centre button on any song (Now Playing, Up Next,
     Recently Played, Spotify playlists, Library) and pick a list or *New list*.

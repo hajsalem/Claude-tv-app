@@ -325,6 +325,45 @@ final class SpotifyApi {
         });
     }
 
+    interface SearchDone {
+        void done(List<Track> tracks, List<Playlist> playlists, String error);
+    }
+
+    /** Search Spotify for songs and playlists. */
+    void search(String query, SearchDone cb) {
+        io.execute(() -> {
+            List<Track> tracks = new ArrayList<>();
+            List<Playlist> lists = new ArrayList<>();
+            String err = null;
+            try {
+                JSONObject json = call("GET", API + "/search?type=track,playlist&limit=10&q="
+                        + URLEncoder.encode(query, "UTF-8"), null);
+                JSONObject t = json == null ? null : json.optJSONObject("tracks");
+                JSONArray ti = t == null ? null : t.optJSONArray("items");
+                if (ti != null) for (int i = 0; i < ti.length(); i++) {
+                    Track tr = parseTrack(ti.optJSONObject(i));
+                    if (tr != null) tracks.add(tr);
+                }
+                JSONObject p = json == null ? null : json.optJSONObject("playlists");
+                JSONArray pi = p == null ? null : p.optJSONArray("items");
+                if (pi != null) for (int i = 0; i < pi.length(); i++) {
+                    JSONObject o = pi.optJSONObject(i);      // Spotify returns nulls here sometimes
+                    if (o == null) continue;
+                    JSONObject owner = o.optJSONObject("owner");
+                    JSONObject count = o.optJSONObject("items");
+                    if (count == null) count = o.optJSONObject("tracks");
+                    lists.add(new Playlist(o.optString("id"), o.optString("name"), o.optString("uri"),
+                            owner == null ? "" : owner.optString("display_name", ""),
+                            count == null ? -1 : count.optInt("total", -1)));
+                }
+            } catch (Exception e) {
+                err = e.getMessage();
+            }
+            final String fErr = err;
+            main.post(() -> cb.done(tracks, lists, fErr));
+        });
+    }
+
     void loadPlaylistTracks(String playlistId, TracksLoaded cb) {
         io.execute(() -> {
             List<Track> list = new ArrayList<>();

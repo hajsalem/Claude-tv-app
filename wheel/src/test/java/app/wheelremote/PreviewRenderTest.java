@@ -76,14 +76,14 @@ public class PreviewRenderTest {
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
         idle();
         shot(a, "1-menu");
-        // Main menu: Now Playing, Library, My Lists, Up Next, Recently Played, Shuffle, Repeat, Sources, Settings
-        wheel(a, 3); a.onSelect(); idle();
+        // Main menu: Now Playing, Search, Library, My Lists, Up Next, Recently Played, Shuffle, Repeat, Sources, Settings
+        wheel(a, 4); a.onSelect(); idle();
         shot(a, "2-upnext");
         a.onMenu(); idle();
         wheel(a, 1); a.onSelect(); idle();
         shot(a, "2b-recent");
         a.onMenu(); idle();
-        wheel(a, -4); a.onSelect(); idle();
+        wheel(a, -5); a.onSelect(); idle();
         shot(a, "3-nowplaying");
         a.onSelect(); wheel(a, 2); idle(100);
         shot(a, "4-scrub");
@@ -92,7 +92,7 @@ public class PreviewRenderTest {
         a.onSelect(); wheel(a, 2); idle(100);
         shot(a, "4c-repeat");
         a.onMenu(); idle();
-        wheel(a, 2); a.onSelect(); idle();      // My Lists
+        wheel(a, 3); a.onSelect(); idle();      // My Lists
         a.onSelect(); idle();                   // Road Trip
         shot(a, "7-mylist");
         wheel(a, 2); a.onSelectLong(); idle();  // hold on song 2 -> options
@@ -108,6 +108,11 @@ public class PreviewRenderTest {
         shot(a, "5-theme-black");
         a.onMenu(); idle();
         shot(a, "6-settings-black");
+        a.onMenu(); idle();
+        wheel(a, -8); a.onSelect(); idle();     // Search
+        wheel(a, 4); a.onSelect();              // E
+        wheel(a, -2); a.onSelect(); idle(100);  // C
+        shot(a, "9-search");
     }
 
     static void wheel(MainActivity a, int steps) { for (int i = 0; i < Math.abs(steps); i++) a.onWheel(steps > 0 ? 1 : -1); }

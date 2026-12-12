@@ -16,7 +16,7 @@ import java.util.List;
  * included) the songs are remembered and skipped: just before the song ahead of one ends we
  * jump past it when the app shares its queue, and if a removed song starts anyway it is
  * skipped at once. The list is forgotten when another app plays, when the app's queue moves
- * on to something else, or when something new is started from Wheel Remote.
+ * on to something else, or when something new is started from ClickWheel.
  */
 final class QueueTrimmer implements MediaHub.Listener {
 
@@ -104,7 +104,7 @@ final class QueueTrimmer implements MediaHub.Listener {
         refresh();
     }
 
-    /** Something new was started from Wheel Remote: a fresh playback. */
+    /** Something new was started from ClickWheel: a fresh playback. */
     void clear() {
         if (removed.isEmpty()) return;
         restore();

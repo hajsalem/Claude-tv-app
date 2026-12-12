@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Wheel Remote</string>
+    <!-- Full name: app info, notification access, the store listing. -->
+    <string name="app_name">ClickWheel: Retro Music Remote</string>
+    <!-- Under the home screen icon, where long names get cut off. -->
+    <string name="launcher_name">ClickWheel</string>
 </resources>

@@ -304,7 +304,7 @@ public class MainActivity extends Activity
         spotifyPage = new ListPage("Spotify", true, this::spotifyItems);
         settingsPage = new ListPage("Settings", false, () -> settingsItems(themes));
 
-        ListPage rootPage = new ListPage("Wheel", false, () -> {
+        ListPage rootPage = new ListPage("ClickWheel", false, () -> {
             List<Item> l = new ArrayList<>();
             if (!hub.hasAccess()) {
                 l.add(new Item("Allow access").detail("Needed").action(this::openAccessSettings));
@@ -717,7 +717,7 @@ public class MainActivity extends Activity
     private void openAccessSettings() {
         try {
             startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-            screen.showMessage("Turn on Wheel Remote, then come back");
+            screen.showMessage("Turn on ClickWheel, then come back");
         } catch (ActivityNotFoundException e) {
             screen.showMessage("Open Settings → Notification access");
         }

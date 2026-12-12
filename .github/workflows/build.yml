@@ -28,7 +28,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk claude-tv.apk
           cp wheel/build/outputs/apk/release/wheel-release.apk wheel-remote.apk
 
-      - name: Render Wheel Remote previews
+      - name: Render ClickWheel previews
         continue-on-error: true
         run: ./gradlew --no-daemon :wheel:testDebugUnitTest
 
@@ -62,7 +62,7 @@ jobs:
           fi
           gh release create latest $files \
             --target "$GITHUB_SHA" \
-            --title "Claude TV + Wheel Remote (build ${{ github.run_number }})" \
+            --title "Claude TV + ClickWheel (build ${{ github.run_number }})" \
             --notes "Built from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. claude-tv.apk is for Android TV; wheel-remote.apk is the click-wheel music remote for phones."
           # If publishing raced the tag deletion anyway, publish the leftover draft.
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '[.[] | select(.draft)][0].id // empty')

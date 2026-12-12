@@ -1,4 +1,4 @@
-# Wheel Remote
+# ClickWheel: Retro Music Remote
 
 A phone app that turns your screen into a classic click-wheel music player that remotely
 controls whatever is playing on the phone: Spotify, YouTube Music, or any other app that
@@ -23,7 +23,7 @@ shows media controls in the notification shade.
   the Web API is used when your account is connected (needs Premium). If an app
   ignores the request, a message says so.
 - **Shuffle stays on:** music apps (YouTube Music especially) switch shuffle off when you
-  start another playlist or album. Once you switch shuffle on, Wheel Remote switches it
+  start another playlist or album. Once you switch shuffle on, ClickWheel switches it
   back on after every such reset, including while the app is closed, until you turn it
   off. Turning shuffle off in the music app itself (without changing what's playing)
   also counts as turning it off. You can switch this off with *Settings → Keep shuffle on*.
@@ -48,12 +48,12 @@ shows media controls in the notification shade.
     songs; *Remove N songs* at the top takes them out, and Menu cancels. This only changes
     what is playing now: the playlist saved in the music app is never touched.
     - Apps that accept queue edits from other apps drop the songs for real.
-    - For the rest (Spotify included) Wheel Remote leaves them out of Up Next and skips
+    - For the rest (Spotify included) ClickWheel leaves them out of Up Next and skips
       them: it jumps past them just before the song ahead ends when it can see the
       queue, and otherwise skips a removed song as soon as it starts, so you may hear a
       moment of it. This works with the app closed too.
     - Removals are forgotten when another app plays, when the app moves on to another
-      playlist, or when you start something new from Wheel Remote. *Restore removed
+      playlist, or when you start something new from ClickWheel. *Restore removed
       songs* at the bottom of Up Next brings them back sooner.
 - **Recently Played:** every song the app has seen play since it was opened.
 - **Search:** like the classic players: scroll along the strip of letters at the bottom
@@ -90,7 +90,7 @@ copied from any device.
 ## First run
 
 1. Install `wheel-remote.apk` from the repo's [latest release](../../../releases/latest).
-2. Open it and choose **Allow access**, then turn on *Wheel Remote* under
+2. Open it and choose **Allow access**, then turn on *ClickWheel* under
    *Notification access*. Android only lets apps see and control other apps' music
    through this permission. The app never reads your notifications.
 3. Play something in Spotify or YouTube Music and come back.
@@ -104,7 +104,7 @@ developer app:
    **Web API**.
 2. Add this exact **Redirect URI**: `wheelremote://spotify-callback`
 3. Copy the app's **Client ID**.
-4. In Wheel Remote, open *Settings → Spotify Up Next → Client ID*, paste it, then choose
+4. In ClickWheel, open *Settings → Spotify Up Next → Client ID*, paste it, then choose
    **Connect** and approve in the browser.
 
 The app asks to read playback state and your playlists, and to control playback (for
@@ -118,6 +118,12 @@ its *User Management*. If you get "Spotify refused", add your account there.
   or don't publish a queue; for those, Up Next says so and Recently Played still works.
 - Pressing Play when no app has an active session sends a normal "play" media key, which
   usually resumes the last music app.
+
+## Name
+
+The app is called **ClickWheel: Retro Music Remote** (app info, notification access, store
+listing) and shows as **ClickWheel** under the home screen icon, where long names get cut off.
+The package id stays `app.wheelremote`, so updates install over earlier builds.
 
 ## Code
 

@@ -68,28 +68,31 @@ public class PreviewRenderTest {
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
         idle();
         shot(a, "1-menu");
-        a.onWheel(1); idle();
-        a.onSelect(); idle();
+        // Main menu: Now Playing, Library, Up Next, Recently Played, Shuffle, Repeat, Sources, Settings
+        wheel(a, 2); a.onSelect(); idle();
         shot(a, "2-upnext");
         a.onMenu(); idle();
-        a.onWheel(1); a.onSelect(); idle();
+        wheel(a, 1); a.onSelect(); idle();
         shot(a, "2b-recent");
         a.onMenu(); idle();
-        a.onWheel(-1); a.onWheel(-1); idle();
-        a.onSelect(); idle();
+        wheel(a, -3); a.onSelect(); idle();
         shot(a, "3-nowplaying");
-        a.onSelect(); a.onWheel(1); a.onWheel(1); idle(100);
+        a.onSelect(); wheel(a, 2); idle(100);
         shot(a, "4-scrub");
+        a.onSelect(); wheel(a, 1); idle(100);
+        shot(a, "4b-shuffle");
+        a.onSelect(); wheel(a, 2); idle(100);
+        shot(a, "4c-repeat");
         a.onMenu(); idle();
-        for (int i = 0; i < 4; i++) a.onWheel(1);
-        a.onSelect(); idle();
-        // into Settings -> Theme -> Black
-        a.onSelect(); idle();
-        a.onWheel(1); a.onSelect(); idle();
+        wheel(a, 7); a.onSelect(); idle();      // Settings
+        a.onSelect(); idle();                   // Theme
+        wheel(a, 1); a.onSelect(); idle();      // Black
         shot(a, "5-theme-black");
         a.onMenu(); idle();
         shot(a, "6-settings-black");
     }
+
+    static void wheel(MainActivity a, int steps) { for (int i = 0; i < Math.abs(steps); i++) a.onWheel(steps > 0 ? 1 : -1); }
 
     static void idle() { idle(600); }
     static void idle(long ms) { ShadowLooper.idleMainLooper(ms, java.util.concurrent.TimeUnit.MILLISECONDS); }

@@ -3,9 +3,11 @@ package app.wheelremote;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Insets;
+import android.media.browse.MediaBrowser;
 import android.media.session.MediaController;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -30,11 +32,14 @@ import android.widget.LinearLayout;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.IntSupplier;
 
 import app.wheelremote.ScreenView.Item;
 import app.wheelremote.ScreenView.ListPage;
 
-public class MainActivity extends Activity implements MediaHub.Listener, ClickWheelView.Listener, ScreenView.Status {
+public class MainActivity extends Activity
+        implements MediaHub.Listener, ClickWheelView.Listener, ScreenView.Status, NowPlayingPage.Modes {
 
     private static final String[] LEVELS = {"Low", "Medium", "High"};
     private static final String[] SPEEDS = {"Slow", "Normal", "Fast"};
@@ -42,7 +47,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, ClickWh
 
     private SharedPreferences prefs;
     private MediaHub hub;
-    private SpotifyQueue spotify;
+    private SpotifyApi spotify;
     private Clicker clicker;
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -64,7 +69,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, ClickWh
         super.onCreate(saved);
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
         hub = new MediaHub(this, prefs);
-        spotify = new SpotifyQueue(this);
+        spotify = new SpotifyApi(this);
         clicker = new Clicker(this);
         hub.addListener(this);
 
@@ -199,7 +204,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, ClickWh
     // --- pages ------------------------------------------------------------------------------
 
     private void buildPages() {
-        nowPlaying = new NowPlayingPage(hub, screen);
+        nowPlaying = new NowPlayingPage(hub, screen, this);
 
         upNextPage = new ListPage("Up Next", true, this::upNextItems)
                 .selectPlayingOnShow()
@@ -208,6 +213,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, ClickWh
                 });
 
         ListPage history = new ListPage("Recently Played", true, this::historyItems);
+        ListPage library = new ListPage("Library", false, this::libraryItems);
         ListPage sources = new ListPage("Sources", true, this::sourceItems);
         ListPage themes = new ListPage("Theme", false, this::themeItems);
         spotifyPage = new ListPage("Spotify", true, this::spotifyItems);
@@ -219,8 +225,15 @@ public class MainActivity extends Activity implements MediaHub.Listener, ClickWh
                 l.add(new Item("Allow access").detail("Needed").action(this::openAccessSettings));
             }
             l.add(new Item("Now Playing").arrow().action(() -> screen.push(nowPlaying)));
+            l.add(new Item("Library").arrow().action(() -> screen.push(library)));
             l.add(new Item("Up Next").arrow().action(() -> screen.push(upNextPage)));
             l.add(new Item("Recently Played").arrow().action(() -> screen.push(history)));
+            int sh = shuffle();
+            l.add(new Item("Shuffle").detail(sh == 1 ? "On" : sh == 0 ? "Off" : "–")
+                    .action(() -> setShuffle(shuffle() != 1)));
+            int rep = repeat();
+            l.add(new Item("Repeat").detail(rep == 1 ? "One" : rep == 2 ? "All" : rep == 0 ? "Off" : "–")
+                    .action(() -> setRepeat((Math.max(0, repeat()) + 1) % 3)));
             l.add(new Item("Sources").arrow().action(() -> screen.push(sources)));
             l.add(new Item("Settings").arrow().action(() -> screen.push(settingsPage)));
             return l;
@@ -401,6 +414,9 @@ public class MainActivity extends Activity implements MediaHub.Listener, ClickWh
         l.add(new Item("Client ID").sub(id.isEmpty() ? "Not set — press to enter" : id)
                 .action(this::askClientId));
         if (!id.isEmpty()) {
+            if (spotify.isConnected() && !spotify.hasFullAccess()) {
+                l.add(new Item("Reconnect").sub("Needed for playlists and shuffle").action(this::connectSpotify));
+            }
             if (spotify.isConnected()) {
                 l.add(new Item("Disconnect").sub("Connected").action(() -> {
                     spotify.disconnect();
@@ -411,8 +427,9 @@ public class MainActivity extends Activity implements MediaHub.Listener, ClickWh
             }
         }
         l.add(new Item("How to set up").sub("developer.spotify.com → Create app"));
-        l.add(new Item("Redirect URI").sub(SpotifyQueue.REDIRECT_URI));
-        l.add(new Item("APIs used").sub("Web API — read playback state only"));
+        l.add(new Item("Redirect URI").sub(SpotifyApi.REDIRECT_URI));
+        l.add(new Item("Used for").sub("Up Next, Playlists, shuffle and repeat"));
+        l.add(new Item("Playing from here").sub("Needs Spotify Premium"));
         return l;
     }
 
@@ -428,7 +445,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, ClickWh
         new AlertDialog.Builder(this)
                 .setTitle("Spotify Client ID")
                 .setMessage("At developer.spotify.com create an app (Web API), add the redirect URI\n"
-                        + SpotifyQueue.REDIRECT_URI + "\nand paste the app's Client ID here.")
+                        + SpotifyApi.REDIRECT_URI + "\nand paste the app's Client ID here.")
                 .setView(box)
                 .setPositiveButton("Save", (d, w) -> {
                     spotify.setClientId(et.getText().toString().trim());
@@ -455,6 +472,263 @@ public class MainActivity extends Activity implements MediaHub.Listener, ClickWh
         }
     }
 
+    // --- Library ----------------------------------------------------------------------------
+
+    private List<Item> libraryItems() {
+        List<Item> l = new ArrayList<>();
+        Map<String, ComponentName> apps = LibraryBrowser.findApps(this);
+        List<String> pkgs = new ArrayList<>(apps.keySet());
+        if (spotify.hasFullAccess() && !pkgs.contains(MediaHub.SPOTIFY)) pkgs.add(MediaHub.SPOTIFY);
+        String cur = hub.currentPackage();
+        pkgs.sort((a, b) -> {
+            int ra = rank(a, cur), rb = rank(b, cur);
+            if (ra != rb) return ra - rb;
+            return hub.appLabel(a).compareToIgnoreCase(hub.appLabel(b));
+        });
+        for (String pkg : pkgs) {
+            String label = hub.appLabel(pkg);
+            l.add(new Item(label).arrow().action(() -> openLibrary(pkg, apps.get(pkg))));
+        }
+        if (l.isEmpty()) l.add(new Item("No music apps with a library"));
+        return l;
+    }
+
+    private static int rank(String pkg, String current) {
+        if (pkg.equals(current)) return 0;
+        if (MediaHub.SPOTIFY.equals(pkg)) return 1;
+        if (MediaHub.YT_MUSIC.equals(pkg)) return 2;
+        return 3;
+    }
+
+    private void openLibrary(String pkg, ComponentName component) {
+        if (MediaHub.SPOTIFY.equals(pkg) && spotify.hasFullAccess()) {
+            screen.push(spotifyPlaylistsPage());
+            return;
+        }
+        if (component == null) {
+            screen.push(spotifyPage);
+            return;
+        }
+        LibraryBrowser b = new LibraryBrowser(this, component);
+        screen.push(browsePage(b, null, hub.appLabel(pkg), pkg, null, true));
+    }
+
+    private static final class BrowseState {
+        List<MediaBrowser.MediaItem> items;
+        String error;
+        boolean started;
+    }
+
+    /** One folder of an app's library (through Android's MediaBrowser). */
+    private ListPage browsePage(LibraryBrowser b, String parentId, String title, String pkg,
+                                MediaBrowser.MediaItem parent, boolean root) {
+        BrowseState st = new BrowseState();
+        ListPage page = new ListPage(title, true, () -> {
+            List<Item> l = new ArrayList<>();
+            if (st.error != null) {
+                if ("refused".equals(st.error)) {
+                    l.add(new Item(hub.appLabel(pkg) + " won't share its library")
+                            .sub("It only lets approved apps (like Android Auto) browse"));
+                    if (MediaHub.SPOTIFY.equals(pkg)) {
+                        l.add(new Item(spotify.isConnected() ? "Reconnect Spotify for playlists" : "Use your Spotify account")
+                                .arrow().action(() -> screen.push(spotifyPage)));
+                    }
+                } else {
+                    l.add(new Item("Couldn't open this").sub(st.error));
+                }
+                return l;
+            }
+            if (st.items == null) {
+                l.add(new Item("Loading…"));
+                return l;
+            }
+            if (parent != null && parent.isPlayable()) {
+                l.add(new Item("Play").action(() -> playItem(b, parent, false)));
+                l.add(new Item("Shuffle play").action(() -> playItem(b, parent, true)));
+            }
+            for (MediaBrowser.MediaItem mi : st.items) {
+                CharSequence t = mi.getDescription().getTitle();
+                CharSequence sub = mi.getDescription().getSubtitle();
+                Item it = new Item(t == null ? "" : t.toString()).sub(sub == null ? null : sub.toString());
+                if (mi.isBrowsable()) {
+                    it.arrow().action(() -> screen.push(browsePage(b, mi.getMediaId(), it.label, pkg, mi, false)));
+                } else if (mi.isPlayable()) {
+                    it.action(() -> playItem(b, mi, false));
+                }
+                l.add(it);
+            }
+            if (l.isEmpty()) l.add(new Item("Empty"));
+            return l;
+        });
+        page.onShow(() -> {
+            if (st.started) return;
+            st.started = true;
+            b.load(parentId, (items, error) -> {
+                st.items = items;
+                st.error = error;
+                screen.reloadAll();
+            });
+        });
+        if (root) page.onHide(b::disconnect);
+        return page;
+    }
+
+    private void playItem(LibraryBrowser b, MediaBrowser.MediaItem item, boolean shuffle) {
+        if (!b.play(item)) {
+            screen.showMessage("Couldn't play that");
+            return;
+        }
+        // The app becomes the playing session a moment later; then switch shuffle on.
+        if (shuffle) main.postDelayed(() -> setShuffle(true), 1200);
+        screen.push(nowPlaying);
+    }
+
+    // --- Spotify playlists (Web API) ---------------------------------------------------------
+
+    private ListPage spotifyPlaylistsPage() {
+        ListPage page = new ListPage("Playlists", true, () -> {
+            List<Item> l = new ArrayList<>();
+            if (spotify.playlistsError() != null && spotify.playlists().isEmpty()) {
+                l.add(new Item("Couldn't load playlists").sub(spotify.playlistsError()));
+                return l;
+            }
+            if (!spotify.playlistsLoaded()) {
+                l.add(new Item("Loading…"));
+                return l;
+            }
+            for (SpotifyApi.Playlist p : spotify.playlists()) {
+                String sub = p.tracks >= 0 ? p.tracks + " songs" : "";
+                if (!p.owner.isEmpty()) sub += (sub.isEmpty() ? "" : " · ") + p.owner;
+                l.add(new Item(p.name).sub(sub).arrow().action(() -> screen.push(spotifyPlaylistPage(p))));
+            }
+            if (l.isEmpty()) l.add(new Item("No playlists"));
+            return l;
+        });
+        page.onShow(() -> spotify.loadPlaylists(screen::reloadAll));
+        return page;
+    }
+
+    private static final class TracksState {
+        List<Track> tracks;
+        String error;
+    }
+
+    private ListPage spotifyPlaylistPage(SpotifyApi.Playlist p) {
+        TracksState st = new TracksState();
+        ListPage page = new ListPage(p.name, true, () -> {
+            List<Item> l = new ArrayList<>();
+            l.add(new Item("Play").action(() -> spotifyPlay(p.uri, -1, false)));
+            l.add(new Item("Shuffle play").action(() -> spotifyPlay(p.uri, -1, true)));
+            if (st.error != null) l.add(new Item("Couldn't load songs").sub(st.error));
+            else if (st.tracks == null) l.add(new Item("Loading songs…"));
+            else {
+                for (int i = 0; i < st.tracks.size(); i++) {
+                    Track t = st.tracks.get(i);
+                    final int index = i;
+                    l.add(new Item(t.title).sub(t.artist).action(() -> spotifyPlay(p.uri, index, false)));
+                }
+            }
+            return l;
+        });
+        page.onShow(() -> spotify.loadPlaylistTracks(p.id, (tracks, error) -> {
+            st.tracks = tracks;
+            st.error = error;
+            screen.reloadAll();
+        }));
+        return page;
+    }
+
+    private void spotifyPlay(String uri, int offset, boolean shuffle) {
+        screen.push(nowPlaying);
+        Runnable start = () -> spotify.play(uri, offset, (ok, msg) -> {
+            if (!ok) spotifyFallback(uri, msg);
+        });
+        if (shuffle) spotify.setShuffle(true, (ok, msg) -> start.run());
+        else start.run();
+    }
+
+    /** Web API playback failed (usually: not Premium). Try the app itself instead. */
+    private void spotifyFallback(String uri, String why) {
+        if (MediaHub.SPOTIFY.equals(hub.currentPackage()) && hub.playFromUri(Uri.parse(uri))) return;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(MediaHub.SPOTIFY)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            screen.showMessage((why != null ? why + ". " : "") + "Opened it in Spotify");
+        } catch (ActivityNotFoundException e) {
+            screen.showMessage(why != null ? why : "Couldn't start Spotify");
+        }
+    }
+
+    // --- shuffle & repeat (NowPlayingPage.Modes) ---------------------------------------------
+
+    private boolean spotifyActive() {
+        return MediaHub.SPOTIFY.equals(hub.currentPackage()) && spotify.isConnected();
+    }
+
+    @Override
+    public int shuffle() {
+        int s = hub.shuffle();
+        if (s >= 0) return s;
+        return spotifyActive() ? spotify.shuffle() : -1;
+    }
+
+    @Override
+    public int repeat() {
+        int r = hub.repeat();
+        if (r >= 0) return r;
+        return spotifyActive() ? spotify.repeat() : -1;
+    }
+
+    @Override
+    public void setShuffle(boolean on) {
+        if (!hub.hasSession()) {
+            screen.showMessage("Nothing is playing");
+            return;
+        }
+        int want = on ? 1 : 0;
+        if (spotifyActive() && spotify.hasFullAccess() && !hub.supportsShuffle()) {
+            spotify.setShuffle(on, (ok, msg) -> {
+                if (!ok && !hub.setShuffle(on)) screen.showMessage(msg);
+                else if (!ok) checkLater(this::shuffle, want, "shuffle");
+                screen.reloadAll();
+            });
+            return;
+        }
+        if (hub.setShuffle(on)) checkLater(this::shuffle, want, "shuffle");
+        else screen.showMessage(hub.appLabel(hub.currentPackage()) + " doesn't allow shuffle from other apps");
+        screen.reloadAll();
+    }
+
+    @Override
+    public void setRepeat(int mode) {
+        if (!hub.hasSession()) {
+            screen.showMessage("Nothing is playing");
+            return;
+        }
+        if (spotifyActive() && spotify.hasFullAccess() && !hub.supportsRepeat()) {
+            spotify.setRepeat(mode, (ok, msg) -> {
+                if (!ok && !hub.setRepeat(mode)) screen.showMessage(msg);
+                else if (!ok) checkLater(this::repeat, mode, "repeat");
+                screen.reloadAll();
+            });
+            return;
+        }
+        if (hub.setRepeat(mode)) checkLater(this::repeat, mode, "repeat");
+        else screen.showMessage(hub.appLabel(hub.currentPackage()) + " doesn't allow repeat from other apps");
+        screen.reloadAll();
+    }
+
+    /** If the app reports a state and it didn't change, say so (some apps ignore requests). */
+    private void checkLater(IntSupplier state, int want, String what) {
+        main.postDelayed(() -> {
+            screen.reloadAll();
+            int now = state.getAsInt();
+            if (now >= 0 && now != want) {
+                screen.showMessage(hub.appLabel(hub.currentPackage()) + " didn't change " + what);
+            }
+        }, 1500);
+    }
+
     // --- MediaHub.Listener --------------------------------------------------------------------
 
     @Override
@@ -462,6 +736,7 @@ public class MainActivity extends Activity implements MediaHub.Listener, ClickWh
         String key = hub.trackKey();
         if (!key.equals(lastTrackKey)) {
             lastTrackKey = key;
+            if (spotifyActive() && hub.shuffle() < 0) spotify.refreshModes(screen::reloadAll);
             // Spotify's Web API lags the app a little after a track change.
             if (MediaHub.SPOTIFY.equals(hub.currentPackage()) && spotify.isConnected() && screen.top() == upNextPage) {
                 main.removeCallbacks(spotifyRefresh);

@@ -9,10 +9,29 @@ shows media controls in the notification shade.
 - **Touch click wheel.** Slide around the ring to scroll, with a click sound and a haptic
   tick on every step. Tap the top of the ring for **Menu** (back), right for **Next**,
   left for **Previous** and bottom for **Play/Pause**. The centre button is **Select**.
-- **Menus:** Now Playing, Up Next, Recently Played, Sources, Settings.
-- **Now Playing:** cover art, a scrolling title, artist, album and a progress bar.
-  Turning the wheel changes the volume, including on a Cast or Connect device. Press the
-  centre button to scrub through the song with the wheel.
+- **Menus:** Now Playing, Library, Up Next, Recently Played, Shuffle, Repeat, Sources,
+  Settings.
+- **Now Playing:** cover art, a scrolling title, artist, album and a progress bar, plus
+  shuffle and repeat icons when they're on. Turning the wheel changes the volume,
+  including on a Cast or Connect device. Pressing the centre button changes what the
+  wheel does, in this order: scrub through the song, Shuffle (Off / Songs), Repeat
+  (Off / One / All), then back to volume. After a few idle seconds it returns to volume
+  on its own.
+- **Shuffle and Repeat:** also on the main menu, where pressing them switches them.
+  This uses the standard Android commands, which most players support. If an app doesn't,
+  its own shuffle/repeat button (from its notification) is pressed instead. For Spotify,
+  the Web API is used when your account is connected (needs Premium). If an app
+  ignores the request, a message says so.
+- **Library:** browse the folders and playlists of the music apps on your phone and play
+  them, through the same Android interface Android Auto uses. Many players (podcast apps,
+  local music players) allow this. **Spotify and YouTube Music only allow approved apps**
+  such as Android Auto, so for them Library says it was refused.
+  - **Spotify playlists:** with your Spotify account connected, Library → Spotify shows
+    your playlists from the Web API: Play, Shuffle play, or pick a song. Starting
+    playback from another app needs **Premium**. Without it, the playlist opens in Spotify
+    instead.
+  - **YouTube Music** has no public API for your library that this app can use, so its
+    playlists can't be browsed here.
 - **Up Next:** the playing queue. Select a song to jump to it.
   - **YouTube Music** and most local players share their queue with Android, so this
     works out of the box.
@@ -47,8 +66,9 @@ developer app:
 4. In Wheel Remote, open *Settings → Spotify Up Next → Client ID*, paste it, then choose
    **Connect** and approve in the browser.
 
-The app only asks for permission to read playback state. Sign-in uses PKCE, so no client
-secret is stored. A Spotify app in development mode only works for accounts you add under
+The app asks to read playback state and your playlists, and to control playback (for
+Play and Shuffle/Repeat). Sign-in uses PKCE, so no client secret is stored. If you
+connected before playlists were added, choose **Reconnect** in the same menu. A Spotify app in development mode only works for accounts you add under
 its *User Management*. If you get "Spotify refused", add your account there.
 
 ## Limits
@@ -62,9 +82,10 @@ its *User Management*. If you get "Spotify refused", add your account there.
 
 | File | What |
 | --- | --- |
-| `MediaHub.java` | Finds the playing app's media session, its metadata, queue, art and controls, plus volume. |
+| `MediaHub.java` | Finds the playing app's media session, its metadata, queue, art and controls, plus volume, shuffle and repeat. |
 | `MediaListener.java` | Empty notification listener; it only exists so access can be granted. |
-| `SpotifyQueue.java` | Optional Spotify Web API sign-in (PKCE) and `GET /me/player/queue`. |
+| `SpotifyApi.java` | Optional Spotify Web API: sign-in (PKCE), queue, playlists, play, shuffle/repeat. |
+| `LibraryBrowser.java` | Browses other apps' libraries through `MediaBrowserService`. |
 | `ClickWheelView.java` | The wheel: turns angle into steps and taps into buttons; drawing. |
 | `ScreenView.java` | The screen: bezel, status bar, menu lists, marquee text, slide transitions. |
 | `NowPlayingPage.java` | The Now Playing screen, with volume and scrubbing. |

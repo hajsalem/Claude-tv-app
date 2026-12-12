@@ -115,7 +115,7 @@ public class ScreenView extends View {
         List<Item> items = new ArrayList<>();
         int sel, top;
         boolean selectPlayingOnShow;
-        Runnable onShowHook;
+        Runnable onShowHook, onHideHook;
 
         ListPage(String title, boolean twoLine, ItemSource source) {
             super(title);
@@ -131,6 +131,16 @@ public class ScreenView extends View {
         ListPage onShow(Runnable r) {
             onShowHook = r;
             return this;
+        }
+
+        ListPage onHide(Runnable r) {
+            onHideHook = r;
+            return this;
+        }
+
+        @Override
+        void onHide() {
+            if (onHideHook != null) onHideHook.run();
         }
 
         @Override

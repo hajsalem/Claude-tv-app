@@ -19,6 +19,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.support.v4.media.session.MediaControllerCompat;
+import android.support.v4.media.session.MediaSessionCompat;
+import android.support.v4.media.session.PlaybackStateCompat;
 import android.text.TextUtils;
 import android.view.KeyEvent;
 
@@ -57,6 +60,9 @@ final class MediaHub implements MediaSessionManager.OnActiveSessionsChangedListe
     private final List<MediaController> watched = new ArrayList<>();
     private final List<MediaController.Callback> watchers = new ArrayList<>();
     private MediaController current;
+    // androidx view of the same session: the only way to read/set shuffle and repeat,
+    // which the framework MediaController doesn't expose.
+    private MediaControllerCompat compat;
     private boolean started;
 
     private final ArrayList<Track> history = new ArrayList<>();
@@ -89,6 +95,23 @@ final class MediaHub implements MediaSessionManager.OnActiveSessionsChangedListe
         @Override
         public void onSessionDestroyed() {
             refresh();
+        }
+    };
+
+    private final MediaControllerCompat.Callback compatCallback = new MediaControllerCompat.Callback() {
+        @Override
+        public void onShuffleModeChanged(int shuffleMode) {
+            changed();
+        }
+
+        @Override
+        public void onRepeatModeChanged(int repeatMode) {
+            changed();
+        }
+
+        @Override
+        public void onSessionReady() {
+            changed();
         }
     };
 
@@ -250,11 +273,24 @@ final class MediaHub implements MediaSessionManager.OnActiveSessionsChangedListe
             } catch (RuntimeException ignored) {
             }
         }
+        if (compat != null) {
+            try {
+                compat.unregisterCallback(compatCallback);
+            } catch (RuntimeException ignored) {
+            }
+            compat = null;
+        }
         current = c;
         art = null;
         artKey = null;
         if (current != null) {
             current.registerCallback(currentCallback, main);
+            try {
+                compat = new MediaControllerCompat(ctx, MediaSessionCompat.Token.fromToken(current.getSessionToken()));
+                compat.registerCallback(compatCallback, main);
+            } catch (RuntimeException e) {
+                compat = null;
+            }
             onTrackMaybeChanged();
         }
     }
@@ -511,6 +547,108 @@ final class MediaHub implements MediaSessionManager.OnActiveSessionsChangedListe
         for (int i = 0; i < n; i++) {
             main.postDelayed(() -> c.getTransportControls().skipToNext(), i * 350L);
         }
+    }
+
+    /** Play a URI such as spotify:playlist:... if the app supports it. */
+    boolean playFromUri(Uri uri) {
+        PlaybackState s = state();
+        if (current == null || s == null || (s.getActions() & PlaybackState.ACTION_PLAY_FROM_URI) == 0) return false;
+        current.getTransportControls().playFromUri(uri, null);
+        return true;
+    }
+
+    // --- shuffle & repeat -------------------------------------------------------------
+
+    /** 1 on, 0 off, -1 unknown. */
+    int shuffle() {
+        if (compat != null && compat.isSessionReady()) {
+            int m = compat.getShuffleMode();
+            if (m != PlaybackStateCompat.SHUFFLE_MODE_INVALID) return m == PlaybackStateCompat.SHUFFLE_MODE_NONE ? 0 : 1;
+        }
+        return -1;
+    }
+
+    /** 0 off, 1 one song, 2 all, -1 unknown. */
+    int repeat() {
+        if (compat != null && compat.isSessionReady()) {
+            int m = compat.getRepeatMode();
+            if (m == PlaybackStateCompat.REPEAT_MODE_NONE) return 0;
+            if (m == PlaybackStateCompat.REPEAT_MODE_ONE) return 1;
+            if (m == PlaybackStateCompat.REPEAT_MODE_ALL || m == PlaybackStateCompat.REPEAT_MODE_GROUP) return 2;
+        }
+        return -1;
+    }
+
+    private boolean advertises(long action) {
+        PlaybackState s = state();
+        return s != null && (s.getActions() & action) != 0;
+    }
+
+    /** A shuffle/repeat button the app shows in its notification (Spotify, YT Music use these). */
+    private PlaybackState.CustomAction customAction(String keyword) {
+        PlaybackState s = state();
+        if (s == null || s.getCustomActions() == null) return null;
+        for (PlaybackState.CustomAction a : s.getCustomActions()) {
+            String id = a.getAction() == null ? "" : a.getAction().toLowerCase();
+            String name = a.getName() == null ? "" : a.getName().toString().toLowerCase();
+            if (id.contains(keyword) || name.contains(keyword)) return a;
+        }
+        return null;
+    }
+
+    /** Whether the app says it supports shuffle (standard command or its own button). */
+    boolean supportsShuffle() {
+        return current != null && ((compat != null && advertises(PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE))
+                || customAction("shuffle") != null);
+    }
+
+    boolean supportsRepeat() {
+        return current != null && ((compat != null && advertises(PlaybackStateCompat.ACTION_SET_REPEAT_MODE))
+                || customAction("repeat") != null);
+    }
+
+    /** Returns false if there's no way to ask this app. */
+    boolean setShuffle(boolean on) {
+        if (current == null) return false;
+        if (compat != null && advertises(PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE)) {
+            compat.getTransportControls().setShuffleMode(on
+                    ? PlaybackStateCompat.SHUFFLE_MODE_ALL : PlaybackStateCompat.SHUFFLE_MODE_NONE);
+            return true;
+        }
+        PlaybackState.CustomAction a = customAction("shuffle");
+        if (a != null) {
+            int now = shuffle();
+            if (now == -1 || (now == 1) != on) current.getTransportControls().sendCustomAction(a, null);
+            return true;
+        }
+        if (compat != null) {   // not advertised, but many apps still honour it
+            compat.getTransportControls().setShuffleMode(on
+                    ? PlaybackStateCompat.SHUFFLE_MODE_ALL : PlaybackStateCompat.SHUFFLE_MODE_NONE);
+            return true;
+        }
+        return false;
+    }
+
+    /** mode: 0 off, 1 one, 2 all. Returns false if there's no way to ask this app. */
+    boolean setRepeat(int mode) {
+        if (current == null) return false;
+        int compatMode = mode == 1 ? PlaybackStateCompat.REPEAT_MODE_ONE
+                : mode == 2 ? PlaybackStateCompat.REPEAT_MODE_ALL : PlaybackStateCompat.REPEAT_MODE_NONE;
+        if (compat != null && advertises(PlaybackStateCompat.ACTION_SET_REPEAT_MODE)) {
+            compat.getTransportControls().setRepeatMode(compatMode);
+            return true;
+        }
+        PlaybackState.CustomAction a = customAction("repeat");
+        if (a != null) {
+            // A notification button cycles through the app's own modes; press it once.
+            current.getTransportControls().sendCustomAction(a, null);
+            return true;
+        }
+        if (compat != null) {
+            compat.getTransportControls().setRepeatMode(compatMode);
+            return true;
+        }
+        return false;
     }
 
     private void sendKey(int code) {

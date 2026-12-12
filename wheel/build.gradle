@@ -52,6 +52,9 @@ android {
 }
 
 dependencies {
+    // MediaControllerCompat: reading and setting shuffle/repeat on other apps' sessions.
+    implementation 'androidx.media:media:1.7.0'
+
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.14.1'
 }

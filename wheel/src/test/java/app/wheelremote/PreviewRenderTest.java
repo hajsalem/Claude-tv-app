@@ -15,7 +15,9 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
-import org.robolectric.android.controller.ActivityController;
+import org.robolectric.shadow.api.Shadow;
+import org.robolectric.shadows.ShadowMediaController;
+import android.os.SystemClock;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowLooper;
@@ -46,34 +48,34 @@ public class PreviewRenderTest {
         p.setShader(new LinearGradient(0, 0, 300, 300, 0xFFE94057, 0xFF8A2387, Shader.TileMode.CLAMP));
         ac.drawRect(0, 0, 300, 300, p);
         p.setShader(null); p.setColor(0x66FFFFFF); ac.drawCircle(150, 150, 90, p);
-        s.setMetadata(new MediaMetadata.Builder()
+        MediaMetadata meta = new MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, "Midnight City Lights (Extended Version)")
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, "The Night Drivers")
                 .putString(MediaMetadata.METADATA_KEY_ALBUM, "Neon Avenue")
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, 243000)
-                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art).build());
-        List<MediaSession.QueueItem> q = new ArrayList<>();
-        String[][] songs = {{"Sunrise Drive", "Coastal Radio"}, {"Midnight City Lights (Extended Version)", "The Night Drivers"},
-                {"Paper Planes", "Lowtide"}, {"Gold Rush", "Amber Fields"}, {"Echoes", "Satellite Hearts"},
-                {"Northern Line", "Commuter"}, {"Slow Burn", "Velvet Tide"}};
-        for (int i = 0; i < songs.length; i++)
-            q.add(new MediaSession.QueueItem(new MediaDescription.Builder().setTitle(songs[i][0]).setSubtitle(songs[i][1]).build(), i + 1));
-        s.setQueue(q);
-        s.setPlaybackState(new PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 81000, 1f)
-                .setActiveQueueItemId(2).setActions(PlaybackState.ACTION_PLAY_PAUSE).build());
-        s.setActive(true);
+                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art).build();
+        // Robolectric's controller doesn't relay session data, so set it on the shadow.
+        MediaController controller = s.getController();
+        ShadowMediaController sc = Shadow.extract(controller);
+        sc.setPackageName(MediaHub.SPOTIFY);
+        sc.setMetadata(meta);
+        sc.setPlaybackState(new PlaybackState.Builder()
+                .setState(PlaybackState.STATE_PLAYING, 81000, 1f, SystemClock.elapsedRealtime())
+                .setActions(PlaybackState.ACTION_PLAY_PAUSE).build());
         MediaSessionManager msm = (MediaSessionManager) ctx.getSystemService(Context.MEDIA_SESSION_SERVICE);
-        shadowOf(msm).addController(s.getController());
+        shadowOf(msm).addController(controller);
 
-        ActivityController<MainActivity> controller = Robolectric.buildActivity(MainActivity.class).setup();
-        MainActivity a = controller.get();
+        MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
         idle();
         shot(a, "1-menu");
         a.onWheel(1); idle();
         a.onSelect(); idle();
         shot(a, "2-upnext");
         a.onMenu(); idle();
-        a.onWheel(-1); idle();
+        a.onWheel(1); a.onSelect(); idle();
+        shot(a, "2b-recent");
+        a.onMenu(); idle();
+        a.onWheel(-1); a.onWheel(-1); idle();
         a.onSelect(); idle();
         shot(a, "3-nowplaying");
         a.onSelect(); a.onWheel(1); a.onWheel(1); idle(100);

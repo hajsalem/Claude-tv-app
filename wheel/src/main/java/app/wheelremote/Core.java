@@ -5,7 +5,7 @@ import android.content.SharedPreferences;
 
 /**
  * Process-wide objects, shared by the screen (MainActivity) and the background listener
- * (MediaListener), so things like "keep shuffle on" also work while the app is closed.
+ * (MediaListener), so things like "keep shuffle on" and skipping removed songs also work while the app is closed.
  */
 final class Core {
     private static Core instance;
@@ -14,8 +14,7 @@ final class Core {
     final MediaHub hub;
     final SpotifyApi spotify;
     final ShuffleKeeper shuffle;
-    final MyLists lists;
-    final ListPlayer player;
+    final QueueTrimmer trimmer;
 
     private Core(Context ctx) {
         Context app = ctx.getApplicationContext();
@@ -23,9 +22,7 @@ final class Core {
         hub = new MediaHub(app, prefs);
         spotify = new SpotifyApi(app);
         shuffle = new ShuffleKeeper(hub, spotify, prefs);
-        lists = new MyLists(app);
-        player = new ListPlayer(hub, spotify, shuffle);
-        shuffle.setPlayer(player);
+        trimmer = new QueueTrimmer(hub, spotify);
     }
 
     /** Call on the main thread. */

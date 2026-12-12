@@ -565,6 +565,42 @@ final class MediaHub implements MediaSessionManager.OnActiveSessionsChangedListe
         if (current != null) current.getTransportControls().skipToQueueItem(id);
     }
 
+    /** True if the playing app lets other apps take songs out of its queue. */
+    boolean canEditQueue() {
+        try {
+            return compat != null && (compat.getFlags() & MediaSessionCompat.FLAG_HANDLES_QUEUE_COMMANDS) != 0;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Ask the app to drop a song from its play queue (only this playback, never the saved
+     * playlist). Returns false if the app doesn't take queue edits.
+     */
+    boolean removeFromQueue(long queueId) {
+        if (!canEditQueue()) return false;
+        try {
+            List<MediaSessionCompat.QueueItem> q = compat.getQueue();
+            if (q == null) return false;
+            for (MediaSessionCompat.QueueItem qi : q) {
+                if (qi.getQueueId() == queueId) {
+                    compat.removeQueueItem(qi.getDescription());
+                    return true;
+                }
+            }
+        } catch (RuntimeException e) {
+            // some apps throw instead of saying no
+        }
+        return false;
+    }
+
+    /** The queue's name (e.g. the playlist), when the app shares one. */
+    String queueTitle() {
+        CharSequence t = current == null ? null : current.getQueueTitle();
+        return t == null ? "" : t.toString();
+    }
+
     /** Skip ahead n songs, spaced out so the player keeps up (for Spotify's queue). */
     void skipForward(int n) {
         MediaController c = current;

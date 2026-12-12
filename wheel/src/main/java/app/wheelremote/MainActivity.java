@@ -40,6 +40,7 @@ import android.text.TextUtils;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -58,8 +59,7 @@ public class MainActivity extends Activity
     private MediaHub hub;
     private SpotifyApi spotify;
     private ShuffleKeeper keeper;
-    private MyLists lists;
-    private ListPlayer player;
+    private QueueTrimmer trimmer;
     private Clicker clicker;
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -98,8 +98,7 @@ public class MainActivity extends Activity
         hub = core.hub;
         spotify = core.spotify;
         keeper = core.shuffle;
-        lists = core.lists;
-        player = core.player;
+        trimmer = core.trimmer;
         clicker = new Clicker(this);
 
         buildUi();
@@ -113,7 +112,7 @@ public class MainActivity extends Activity
         super.onStart();
         hub.addListener(this);
         keeper.setUi(uiHook);
-        player.setUi(uiHook);
+        trimmer.setUi(uiHook);
         hub.start();
         screen.reloadAll();
     }
@@ -123,7 +122,7 @@ public class MainActivity extends Activity
         // The session watch keeps running in the background (see MediaListener).
         hub.removeListener(this);
         keeper.setUi(null);
-        player.setUi(null);
+        trimmer.setUi(null);
         super.onStop();
     }
 
@@ -254,15 +253,14 @@ public class MainActivity extends Activity
     private void buildPages() {
         nowPlaying = new NowPlayingPage(hub, screen, this);
 
-        upNextPage = new ListPage("Up Next", true, this::upNextItems)
-                .selectPlayingOnShow()
+        upNextPage = new UpNextPage();
+        upNextPage.selectPlayingOnShow()
                 .onShow(() -> {
                     if (MediaHub.SPOTIFY.equals(hub.currentPackage()) && spotify.isConnected()) spotifyRefresh.run();
                 });
 
         ListPage history = new ListPage("Recently Played", true, this::historyItems);
         ListPage library = new ListPage("Library", false, this::libraryItems);
-        ListPage myLists = new ListPage("My Lists", true, this::myListsItems);
         ListPage sources = new ListPage("Sources", true, this::sourceItems);
         ListPage themes = new ListPage("Theme", false, this::themeItems);
         spotifyPage = new ListPage("Spotify", true, this::spotifyItems);
@@ -276,7 +274,6 @@ public class MainActivity extends Activity
             l.add(new Item("Now Playing").arrow().action(() -> screen.push(nowPlaying)));
             l.add(new Item("Search").arrow().action(() -> screen.push(new SearchPage())));
             l.add(new Item("Library").arrow().action(() -> screen.push(library)));
-            l.add(new Item("My Lists").arrow().action(() -> screen.push(myLists)));
             l.add(new Item("Up Next").arrow().action(() -> screen.push(upNextPage)));
             l.add(new Item("Recently Played").arrow().action(() -> screen.push(history)));
             int sh = shuffle();
@@ -292,12 +289,28 @@ public class MainActivity extends Activity
         screen.setRoot(rootPage);
     }
 
-    private List<Item> upNextItems() {
-        List<Item> l = new ArrayList<>();
+    /** A row of Up Next, with the song it stands for (null for notes and buttons). */
+    private static final class Row {
+        final Item item;
+        final QueueTrimmer.Song song;
+
+        Row(Item item, QueueTrimmer.Song song) {
+            this.item = item;
+            this.song = song;
+        }
+
+        String key() {
+            return song.queueId != MediaSession.QueueItem.UNKNOWN_ID
+                    ? "#" + song.queueId : song.title + "\n" + song.artist;
+        }
+    }
+
+    private List<Row> upNextRows() {
+        List<Row> l = new ArrayList<>();
         MediaController c = hub.current();
         if (c == null) {
-            l.add(new Item(hub.hasAccess() ? "Nothing playing" : "Allow access first")
-                    .sub(hub.hasAccess() ? "Start music in Spotify or YouTube Music" : "Main menu → Allow access"));
+            l.add(new Row(new Item(hub.hasAccess() ? "Nothing playing" : "Allow access first")
+                    .sub(hub.hasAccess() ? "Start music in Spotify or YouTube Music" : "Main menu → Allow access"), null));
             return l;
         }
         String pkg = c.getPackageName();
@@ -310,19 +323,16 @@ public class MainActivity extends Activity
                 CharSequence title = qi.getDescription().getTitle();
                 CharSequence sub = qi.getDescription().getSubtitle();
                 long id = qi.getQueueId();
-                String mediaId = qi.getDescription().getMediaId();
-                MyLists.Song song = new MyLists.Song(title == null ? "" : title.toString(),
-                        sub == null ? "" : sub.toString(), pkg,
-                        mediaId != null && mediaId.startsWith("spotify:") ? mediaId : null);
-                l.add(new Item(song.title)
+                QueueTrimmer.Song song = new QueueTrimmer.Song(title == null ? "" : title.toString(),
+                        sub == null ? "" : sub.toString(), id);
+                if (trimmer.isRemoved(song.title, song.artist, id)) continue;
+                l.add(new Row(new Item(song.title)
                         .sub(song.artist)
                         .playing(id == active)
-                        .onHold(() -> addToList(song))
                         .action(() -> {
-                            player.stop();
                             hub.skipToQueueItem(id);
                             screen.push(nowPlaying);
-                        }));
+                        }), song));
             }
             return l;
         }
@@ -330,37 +340,166 @@ public class MainActivity extends Activity
         // 2) Spotify: read the queue from the Web API if connected.
         if (MediaHub.SPOTIFY.equals(pkg)) {
             if (!spotify.isConnected()) {
-                l.add(new Item("Spotify doesn't share its queue").sub("Connect your account to see Up Next"));
-                l.add(new Item("Connect Spotify").arrow().action(() -> screen.push(spotifyPage)));
+                l.add(new Row(new Item("Spotify doesn't share its queue").sub("Connect your account to see Up Next"), null));
+                l.add(new Row(new Item("Connect Spotify").arrow().action(() -> screen.push(spotifyPage)), null));
                 return l;
             }
             Track now = spotify.nowPlaying();
-            if (now != null) l.add(new Item(now.title).sub(now.artist).playing(true).onHold(() -> addToList(MyLists.Song.of(now))));
+            if (now != null && !trimmer.isRemoved(now.title, now.artist, MediaSession.QueueItem.UNKNOWN_ID)) {
+                l.add(new Row(new Item(now.title).sub(now.artist).playing(true),
+                        new QueueTrimmer.Song(now.title, now.artist, MediaSession.QueueItem.UNKNOWN_ID)));
+            }
             List<Track> next = spotify.upNext();
             for (int i = 0; i < next.size(); i++) {
                 Track t = next.get(i);
                 final int skips = i + 1;
-                l.add(new Item(t.title).sub(t.artist).onHold(() -> addToList(MyLists.Song.of(t))).action(() -> {
-                    player.stop();
+                if (trimmer.isRemoved(t.title, t.artist, MediaSession.QueueItem.UNKNOWN_ID)) continue;
+                l.add(new Row(new Item(t.title).sub(t.artist).action(() -> {
+                    trimmer.passThrough(350L * skips + 1500);
                     hub.skipForward(skips);
                     screen.showMessage(skips == 1 ? "Skipping to it" : "Skipping " + skips + " songs");
                     screen.push(nowPlaying);
                     main.removeCallbacks(spotifyRefresh);
                     main.postDelayed(spotifyRefresh, 350L * skips + 1500);
-                }));
+                }), new QueueTrimmer.Song(t.title, t.artist, MediaSession.QueueItem.UNKNOWN_ID)));
             }
             if (l.isEmpty()) {
-                if (spotify.error() != null) l.add(new Item("Couldn't load the queue").sub(spotify.error()));
-                else if (spotify.isLoading() || !spotify.hasFetched()) l.add(new Item("Loading…"));
-                else l.add(new Item("Queue is empty"));
+                Item it;
+                if (spotify.error() != null) it = new Item("Couldn't load the queue").sub(spotify.error());
+                else if (spotify.isLoading() || !spotify.hasFetched()) it = new Item("Loading…");
+                else it = new Item("Queue is empty");
+                l.add(new Row(it, null));
             }
             return l;
         }
 
         // 3) Nothing to show.
-        l.add(new Item(hub.appLabel(pkg) + " doesn't share its queue").sub("Recently Played still works"));
-        if (!hub.title().isEmpty()) l.add(new Item(hub.title()).sub(hub.artist()).playing(true));
+        l.add(new Row(new Item(hub.appLabel(pkg) + " doesn't share its queue").sub("Recently Played still works"), null));
+        if (!hub.title().isEmpty()) l.add(new Row(new Item(hub.title()).sub(hub.artist()).playing(true), null));
         return l;
+    }
+
+    /**
+     * Up Next. Hold the centre button on a song (or pick "Remove songs…") to select songs, tick
+     * more with the centre button, then "Remove". Only this playback changes, never the playlist.
+     */
+    private final class UpNextPage extends ListPage {
+        boolean selecting;
+        final Map<String, QueueTrimmer.Song> picked = new LinkedHashMap<>();
+
+        UpNextPage() {
+            super("Up Next", true, () -> null);
+        }
+
+        @Override
+        String title() {
+            return selecting ? "Select Songs" : "Up Next";
+        }
+
+        @Override
+        void reload() {
+            items = build();
+            sel = Math.max(0, Math.min(sel, items.size() - 1));
+        }
+
+        private List<Item> build() {
+            List<Row> rows = upNextRows();
+            List<Item> l = new ArrayList<>();
+            int songs = 0;
+            for (Row r : rows) if (r.song != null) songs++;
+            if (selecting) {
+                int n = picked.size();
+                l.add(new Item(n == 0 ? "Remove" : "Remove " + n + (n == 1 ? " song" : " songs"))
+                        .sub(n == 0 ? "Press the centre button to tick songs" : "Just from this playback")
+                        .action(this::removePicked));
+            }
+            for (Row r : rows) {
+                Item it = r.item;
+                if (r.song != null) {
+                    String key = r.key();
+                    QueueTrimmer.Song song = r.song;
+                    if (selecting) {
+                        it.detail(picked.containsKey(key) ? "✓" : "");
+                        it.action(() -> toggle(key, song));
+                        it.onHold(() -> toggle(key, song));
+                    } else {
+                        it.onHold(() -> startSelect(key, song));
+                    }
+                }
+                l.add(it);
+            }
+            if (selecting) {
+                l.add(new Item("Cancel").action(this::stopSelect));
+            } else {
+                if (songs > 0) l.add(new Item("Remove songs…").sub("Skip songs in this playback only")
+                        .action(() -> startSelect(null, null)));
+                int gone = trimmer.count();
+                if (gone > 0) {
+                    l.add(new Item("Restore removed songs")
+                            .sub(gone + (gone == 1 ? " song" : " songs") + " left out of this playback")
+                            .action(() -> {
+                                trimmer.restore();
+                                screen.showMessage("Restored");
+                            }));
+                }
+            }
+            return l;
+        }
+
+        private void toggle(String key, QueueTrimmer.Song song) {
+            if (picked.remove(key) == null) picked.put(key, song);
+            reload();
+        }
+
+        private void startSelect(String key, QueueTrimmer.Song song) {
+            selecting = true;
+            picked.clear();
+            if (key != null) picked.put(key, song);
+            if (key != null) sel += 1;          // the "Remove" row goes on top
+            else sel = 1;                       // from the footer: start at the first song
+            top = Math.max(0, Math.min(top, sel - 1));
+            reload();
+            screen.showMessage(key != null ? "Tick more songs, then Remove" : "Tick songs, then Remove");
+        }
+
+        private void stopSelect() {
+            selecting = false;
+            picked.clear();
+            sel = Math.max(0, sel - 1);
+            reload();
+        }
+
+        private void removePicked() {
+            int n = picked.size();
+            if (n == 0) {
+                screen.showMessage("Tick songs first");
+                return;
+            }
+            int byApp = trimmer.remove(new ArrayList<>(picked.values()));
+            selecting = false;
+            picked.clear();
+            sel = 0;
+            top = 0;
+            reload();
+            String what = n == 1 ? "1 song" : n + " songs";
+            screen.showMessage(byApp >= n ? "Removed " + what + " from this playback"
+                    : "Removed " + what + ". They'll be skipped this time round");
+        }
+
+        @Override
+        boolean onBack() {
+            if (!selecting) return false;
+            stopSelect();
+            return true;
+        }
+
+        @Override
+        void onHide() {
+            if (selecting) {
+                selecting = false;
+                picked.clear();
+            }
+        }
     }
 
     private List<Item> historyItems() {
@@ -368,8 +507,7 @@ public class MainActivity extends Activity
         Track now = hub.hasSession() ? new Track(hub.title(), hub.artist(), hub.currentPackage()) : null;
         for (Track t : hub.history()) {
             String sub = t.artist.isEmpty() ? hub.appLabel(t.pkg) : t.artist + " · " + hub.appLabel(t.pkg);
-            l.add(new Item(t.title).sub(sub).playing(t.sameSong(now)).action(() -> jumpTo(t))
-                    .onHold(() -> addToList(MyLists.Song.of(t))));
+            l.add(new Item(t.title).sub(sub).playing(t.sameSong(now)).action(() -> jumpTo(t)));
         }
         if (l.isEmpty()) l.add(new Item("Nothing yet").sub("Songs show up here as they play"));
         return l;
@@ -624,10 +762,7 @@ public class MainActivity extends Activity
                 if (mi.isBrowsable()) {
                     it.arrow().action(() -> screen.push(browsePage(b, mi.getMediaId(), it.label, pkg, mi, false)));
                 } else if (mi.isPlayable()) {
-                    String mediaId = mi.getMediaId();
-                    MyLists.Song song = new MyLists.Song(it.label, it.sub, pkg,
-                            mediaId != null && mediaId.startsWith("spotify:") ? mediaId : null);
-                    it.action(() -> playItem(b, mi, false)).onHold(() -> addToList(song));
+                    it.action(() -> playItem(b, mi, false));
                 }
                 l.add(it);
             }
@@ -648,7 +783,7 @@ public class MainActivity extends Activity
     }
 
     private void playItem(LibraryBrowser b, MediaBrowser.MediaItem item, boolean shuffle) {
-        player.stop();
+        trimmer.clear();
         b.play(item, () -> screen.showMessage("Couldn't play that"));
         // The app becomes the playing session a moment later; then switch shuffle on.
         if (shuffle) {
@@ -700,8 +835,7 @@ public class MainActivity extends Activity
                 for (int i = 0; i < st.tracks.size(); i++) {
                     Track t = st.tracks.get(i);
                     final int index = i;
-                    l.add(new Item(t.title).sub(t.artist).action(() -> spotifyPlay(p.uri, index, false))
-                            .onHold(() -> addToList(MyLists.Song.of(t))));
+                    l.add(new Item(t.title).sub(t.artist).action(() -> spotifyPlay(p.uri, index, false)));
                 }
             }
             return l;
@@ -715,7 +849,7 @@ public class MainActivity extends Activity
     }
 
     private void spotifyPlay(String uri, int offset, boolean shuffle) {
-        player.stop();
+        trimmer.clear();
         screen.push(nowPlaying);
         Runnable start = () -> spotify.play(uri, offset, (ok, msg) -> {
             if (!ok) spotifyFallback(uri, msg);
@@ -949,7 +1083,7 @@ public class MainActivity extends Activity
             if (pkg != null) {
                 String label = hub.appLabel(pkg);
                 l.add(new Item("Play “" + q + "”").sub("Ask " + label + " to find it").action(() -> {
-                    player.stop();
+                    trimmer.clear();
                     if (hub.playFromSearch(pkg, q)) screen.push(nowPlaying);
                     else screen.showMessage("Couldn't ask " + label);
                 }));
@@ -965,45 +1099,31 @@ public class MainActivity extends Activity
                     if (mi.isBrowsable()) {
                         it.arrow().action(() -> screen.push(browsePage(browser, mi.getMediaId(), title, browserPkg, mi, false)));
                     } else {
-                        MyLists.Song song = new MyLists.Song(title, by, browserPkg, null);
                         it.action(() -> {
-                            player.stop();
+                            trimmer.clear();
                             if (browser == null) return;
                             browser.play(mi, () -> screen.showMessage("Couldn't play that"));
                             screen.push(nowPlaying);
-                        }).onHold(() -> addToList(song));
+                        });
                     }
                     l.add(it);
                 }
             }
             for (Track t : spTracks) {
-                l.add(new Item(t.title).sub(t.artist + " · Spotify").action(() -> playSpotifyTrack(t))
-                        .onHold(() -> addToList(MyLists.Song.of(t))));
+                l.add(new Item(t.title).sub(t.artist + " · Spotify").action(() -> playSpotifyTrack(t)));
             }
             for (SpotifyApi.Playlist p : spLists) {
                 l.add(new Item(p.name).sub("Spotify playlist" + (p.owner.isEmpty() ? "" : " · " + p.owner)).arrow()
                         .action(() -> screen.push(spotifyPlaylistPage(p))));
             }
-            for (MyLists.MyList list : lists.all()) {
-                if (list.name.toLowerCase().contains(lq)) {
-                    l.add(new Item(list.name).sub("My List").arrow().action(() -> screen.push(new MyListPage(list))));
-                }
-                for (int i = 0; i < list.songs.size(); i++) {
-                    MyLists.Song s = list.songs.get(i);
-                    if (s.title.toLowerCase().contains(lq) || s.artist.toLowerCase().contains(lq)) {
-                        final int idx = i;
-                        l.add(new Item(s.title).sub(s.artist + " · " + list.name).action(() -> playList(list, idx)));
-                    }
-                }
-            }
             for (Track t : hub.history()) {
                 if (t.title.toLowerCase().contains(lq) || t.artist.toLowerCase().contains(lq)) {
                     l.add(new Item(t.title).sub(t.artist + " · Recently Played").action(() -> {
-                        player.stop();
+                        trimmer.clear();
                         if (hub.playFromSearch(t.pkg, t.artist.isEmpty() ? t.title : t.title + " " + t.artist)) {
                             screen.push(nowPlaying);
                         }
-                    }).onHold(() -> addToList(MyLists.Song.of(t))));
+                    }));
                 }
             }
             if (searching) l.add(new Item("Searching…"));
@@ -1011,7 +1131,7 @@ public class MainActivity extends Activity
         }
 
         private void playSpotifyTrack(Track t) {
-            player.stop();
+            trimmer.clear();
             screen.push(nowPlaying);
             String q = t.artist.isEmpty() ? t.title : t.title + " " + t.artist;
             if (spotify.hasFullAccess() && t.uri != null) {
@@ -1126,229 +1246,6 @@ public class MainActivity extends Activity
         }
     }
 
-    // --- My Lists ------------------------------------------------------------------------------
-
-    private List<Item> myListsItems() {
-        List<Item> l = new ArrayList<>();
-        if (lists.all().isEmpty()) {
-            l.add(new Item("Hold the centre button on a song").sub("to add it to a list"));
-        }
-        for (MyLists.MyList list : lists.all()) {
-            int n = list.songs.size();
-            String sub = n + (n == 1 ? " song" : " songs") + (list.allSpotify() ? " · Spotify" : "");
-            l.add(new Item(list.name).sub(sub).playing(player.list() == list).arrow()
-                    .action(() -> screen.push(new MyListPage(list))));
-        }
-        l.add(new Item("New list").action(() -> screen.push(new MyListPage(lists.create()))));
-        return l;
-    }
-
-    /** One of My Lists: Play, the numbered songs, Rename, Delete. Songs can be moved. */
-    private final class MyListPage extends ListPage {
-        final MyLists.MyList list;
-        int moving = -1, movingFrom;
-
-        MyListPage(MyLists.MyList list) {
-            super(list.name, true, () -> null);
-            this.list = list;
-        }
-
-        @Override
-        String title() {
-            return moving >= 0 ? "Moving" : list.name;
-        }
-
-        @Override
-        void reload() {
-            items = build();
-            sel = Math.max(0, Math.min(sel, items.size() - 1));
-        }
-
-        private List<Item> build() {
-            List<Item> l = new ArrayList<>();
-            boolean inOrder = ListPlayer.inOrderAvailable(list, spotify);
-            boolean playingThis = player.list() == list;
-            l.add(new Item("Play").sub(list.songs.isEmpty() ? "Add songs first"
-                            : inOrder ? "In order, in Spotify" : "Best effort: asks for one song at a time")
-                    .action(() -> playList(list, 0)));
-            for (int i = 0; i < list.songs.size(); i++) {
-                MyLists.Song s = list.songs.get(i);
-                final int idx = i;
-                String app = s.pkg == null ? "" : " · " + hub.appLabel(s.pkg);
-                l.add(new Item((i == moving ? "↕  " : (i + 1) + ".  ") + s.title)
-                        .sub(s.artist + app)
-                        .playing(playingThis && player.index() == i)
-                        .action(() -> playList(list, idx))
-                        .onHold(() -> screen.push(songOptions(this, idx))));
-            }
-            if (list.songs.isEmpty()) {
-                l.add(new Item("No songs yet").sub("Hold the centre button on any song to add it"));
-            }
-            l.add(new Item("Rename").action(() -> rename(list)));
-            l.add(new Item("Delete list").action(() -> screen.push(confirmDelete(list))));
-            return l;
-        }
-
-        void startMove(int i) {
-            moving = i;
-            movingFrom = i;
-            sel = 1 + i;
-            reload();
-            screen.showMessage("Turn the wheel to move it, press the centre to drop it");
-        }
-
-        @Override
-        boolean onWheel(int dir) {
-            if (moving < 0) return super.onWheel(dir);
-            int n = Math.max(0, Math.min(list.songs.size() - 1, moving + dir));
-            if (n == moving) return false;
-            list.songs.add(n, list.songs.remove(moving));
-            moving = n;
-            sel = 1 + n;
-            reload();
-            return true;
-        }
-
-        @Override
-        void onSelect() {
-            if (moving >= 0) {
-                boolean moved = moving != movingFrom;
-                moving = -1;
-                lists.save();
-                player.resync(list);
-                reload();
-                if (moved) screen.showMessage(player.list() == list && ListPlayer.inOrderAvailable(list, spotify)
-                        ? "Moved. Press Play again to use the new order" : "Moved");
-                return;
-            }
-            super.onSelect();
-        }
-
-        @Override
-        boolean onSelectLong() {
-            return moving < 0 && super.onSelectLong();
-        }
-
-        @Override
-        boolean onBack() {
-            if (moving < 0) return false;
-            list.songs.add(movingFrom, list.songs.remove(moving));   // cancel: put it back
-            sel = 1 + movingFrom;
-            moving = -1;
-            reload();
-            return true;
-        }
-
-        @Override
-        void onHide() {
-            onBack();
-        }
-    }
-
-    private ListPage songOptions(MyListPage page, int i) {
-        MyLists.Song s = page.list.songs.get(i);
-        return new ListPage(s.title, false, () -> {
-            List<Item> l = new ArrayList<>();
-            l.add(new Item("Move").action(() -> {
-                screen.pop();
-                page.startMove(i);
-            }));
-            l.add(new Item("Play from here").action(() -> {
-                screen.pop();
-                playList(page.list, i);
-            }));
-            l.add(new Item("Remove from list").action(() -> {
-                if (i < page.list.songs.size()) page.list.songs.remove(i);
-                lists.save();
-                player.resync(page.list);
-                screen.pop();
-                screen.showMessage("Removed");
-            }));
-            return l;
-        });
-    }
-
-    private ListPage confirmDelete(MyLists.MyList list) {
-        return new ListPage("Delete " + list.name + "?", false, () -> {
-            List<Item> l = new ArrayList<>();
-            l.add(new Item("Cancel").action(() -> screen.pop()));
-            l.add(new Item("Delete").action(() -> {
-                if (player.list() == list) player.stop();
-                lists.delete(list);
-                screen.pop();
-                screen.pop();
-                screen.showMessage("Deleted " + list.name);
-            }));
-            return l;
-        });
-    }
-
-    private void rename(MyLists.MyList list) {
-        EditText et = new EditText(this);
-        et.setSingleLine();
-        et.setText(list.name);
-        et.setSelectAllOnFocus(true);
-        FrameLayout box = new FrameLayout(this);
-        box.setPadding(dp(22), dp(4), dp(22), 0);
-        box.addView(et);
-        new AlertDialog.Builder(this)
-                .setTitle("Rename list")
-                .setView(box)
-                .setPositiveButton("Save", (d, w) -> {
-                    String name = et.getText().toString().trim();
-                    if (!name.isEmpty()) {
-                        list.name = name;
-                        lists.save();
-                    }
-                    screen.reloadAll();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
-    /** Hold-to-add: pick which list gets the song. */
-    private void addToList(MyLists.Song song) {
-        if (song.title.isEmpty()) return;
-        screen.push(new ListPage("Add to List", true, () -> {
-            List<Item> l = new ArrayList<>();
-            for (MyLists.MyList list : lists.all()) {
-                l.add(new Item(list.name).sub(list.songs.size() + " songs").action(() -> {
-                    list.songs.add(song);
-                    lists.save();
-                    screen.pop();
-                    screen.showMessage("Added to " + list.name);
-                }));
-            }
-            l.add(new Item("New list").sub(song.title).action(() -> {
-                MyLists.MyList list = lists.create();
-                list.songs.add(song);
-                lists.save();
-                screen.pop();
-                screen.showMessage("Added to " + list.name);
-            }));
-            return l;
-        }));
-    }
-
-    private void playList(MyLists.MyList list, int start) {
-        if (list.songs.isEmpty()) {
-            screen.showMessage("Add songs first: hold the centre button on a song");
-            return;
-        }
-        player.play(list, start);
-        screen.push(nowPlaying);
-    }
-
-    @Override
-    public String listLabel() {
-        return player.label();
-    }
-
-    @Override
-    public void addCurrentToList() {
-        addToList(new MyLists.Song(hub.title(), hub.artist(), hub.currentPackage(), hub.spotifyUri()));
-    }
-
     // --- shuffle & repeat (NowPlayingPage.Modes) ---------------------------------------------
 
     private boolean spotifyActive() {
@@ -1435,15 +1332,14 @@ public class MainActivity extends Activity
     @Override
     public void onNext() {
         clicker.press();
-        if (player.isActive()) player.next();
-        else hub.next();
+        hub.next();
     }
 
     @Override
     public void onPrevious() {
         clicker.press();
-        if (player.isActive()) player.previous();
-        else hub.previous();
+        trimmer.notePrevious();
+        hub.previous();
     }
 
     @Override

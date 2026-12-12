@@ -9,7 +9,7 @@ shows media controls in the notification shade.
 - **Touch click wheel.** Slide around the ring to scroll, with a click sound and a haptic
   tick on every step. Tap the top of the ring for **Menu** (back), right for **Next**,
   left for **Previous** and bottom for **Play/Pause**. The centre button is **Select**.
-- **Menus:** Now Playing, Library, Up Next, Recently Played, Shuffle, Repeat, Sources,
+- **Menus:** Now Playing, Search, Library, Up Next, Recently Played, Shuffle, Repeat, Sources,
   Settings.
 - **Now Playing:** cover art, a scrolling title, artist, album and a progress bar, plus
   shuffle and repeat icons when they're on. Turning the wheel changes the volume,
@@ -43,6 +43,18 @@ shows media controls in the notification shade.
   - **Spotify** doesn't share its queue that way. Connect your Spotify account
     (*Settings → Spotify Up Next*) and the queue is read from Spotify's Web API instead.
     Selecting a song there skips forward to it.
+  - **Remove songs from this playback:** hold the centre button on a song (or pick
+    *Remove songs…* at the bottom) to start selecting. The centre button ticks or unticks
+    songs; *Remove N songs* at the top takes them out, and Menu cancels. This only changes
+    what is playing now: the playlist saved in the music app is never touched.
+    - Apps that accept queue edits from other apps drop the songs for real.
+    - For the rest (Spotify included) Wheel Remote leaves them out of Up Next and skips
+      them: it jumps past them just before the song ahead ends when it can see the
+      queue, and otherwise skips a removed song as soon as it starts, so you may hear a
+      moment of it. This works with the app closed too.
+    - Removals are forgotten when another app plays, when the app moves on to another
+      playlist, or when you start something new from Wheel Remote. *Restore removed
+      songs* at the bottom of Up Next brings them back sooner.
 - **Recently Played:** every song the app has seen play since it was opened.
 - **Search:** like the classic players: scroll along the strip of letters at the bottom
   and press the centre to add one (hold the centre to delete; *Keyboard* opens the phone
@@ -53,22 +65,7 @@ shows media controls in the notification shade.
   - the playing app's own search results, for apps that allow it (not Spotify or
     YouTube Music);
   - Spotify songs and playlists, with your account connected;
-  - matches in My Lists and Recently Played.
-- **My Lists:** your own numbered song lists, played in the order you set.
-  - **Add a song:** hold the centre button on any song (Now Playing, Up Next,
-    Recently Played, Spotify playlists, Library) and pick a list or *New list*.
-  - **Reorder:** in a list, hold the centre button on a song → *Move*. Turn the wheel
-    to move it, press the centre to drop it, or press Menu to cancel. *Remove from list*
-    and *Play from here* are in the same place. *Rename* and *Delete list* are at the
-    bottom of each list.
-  - **Playing:** a list of only Spotify songs, with your account connected (Premium),
-    is handed to Spotify as an exact song list, so it plays in order without gaps.
-    Anything else, including YouTube Music, is **best effort**: Wheel Remote asks the
-    app for one song at a time by name and asks for the next just before the current
-    one ends. Expect a short gap between songs and an occasional wrong match (a live
-    version, say). If you start other music yourself, the list stops. Next and Previous
-    on the wheel move through the list.
-  - While a list plays, *Keep shuffle on* steps aside so the order holds.
+  - matches in Recently Played.
 - **Sources:** follow whatever is playing (the default), or stick to one app.
 - **Themes:** Classic White, Black, Silver, Red, Blue and Midnight (dark screen).
 - **Settings:** click sound on/off and volume, haptics, wheel speed, layout (Low puts
@@ -116,9 +113,8 @@ its *User Management*. If you get "Spotify refused", add your account there.
 | --- | --- |
 | `MediaHub.java` | Finds the playing app's media session, its metadata, queue, art and controls, plus volume, shuffle and repeat. |
 | `MediaListener.java` | Notification listener: needed for access, and keeps the session watch running in the background. |
-| `Core.java` | Shared hub, Spotify and shuffle objects for the screen and the background listener. |
-| `MyLists.java` | The user's own song lists, saved as JSON. |
-| `ListPlayer.java` | Plays a list in order: whole list to Spotify, or song by song (best effort). |
+| `Core.java` | Shared hub, Spotify, shuffle and queue-trimming objects for the screen and the background listener. |
+| `QueueTrimmer.java` | Songs removed from the current playback in Up Next: removed by the app where it allows it, otherwise skipped. |
 | `ShuffleKeeper.java` | Shuffle across sources, and keeping it on when an app resets it on a new playlist. |
 | `SpotifyApi.java` | Optional Spotify Web API: sign-in (PKCE), queue, playlists, play, shuffle/repeat. |
 | `LibraryBrowser.java` | Browses other apps' libraries through `MediaBrowserService`. |

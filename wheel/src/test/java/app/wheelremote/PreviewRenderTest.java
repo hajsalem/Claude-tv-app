@@ -61,29 +61,42 @@ public class PreviewRenderTest {
         sc.setMetadata(meta);
         sc.setPlaybackState(new PlaybackState.Builder()
                 .setState(PlaybackState.STATE_PLAYING, 81000, 1f, SystemClock.elapsedRealtime())
+                .setActiveQueueItemId(101)
                 .setActions(PlaybackState.ACTION_PLAY_PAUSE).build());
         MediaSessionManager msm = (MediaSessionManager) ctx.getSystemService(Context.MEDIA_SESSION_SERVICE);
         shadowOf(msm).addController(controller);
 
-        MyLists lists = Core.get(ctx).lists;
-        MyLists.MyList road = lists.create();
-        road.name = "Road Trip";
-        String[][] songs = {{"Sunrise Drive", "Coastal Radio"}, {"Paper Planes", "Lowtide"},
-                {"Gold Rush", "Amber Fields"}, {"Echoes", "Satellite Hearts"}, {"Northern Line", "Commuter"}};
-        for (String[] x : songs) road.songs.add(new MyLists.Song(x[0], x[1], MediaHub.YT_MUSIC, null));
-        lists.save();
+        // A queue for Up Next (set through reflection: not every Robolectric has setQueue).
+        String[][] songs = {{"Sunrise Drive", "Coastal Radio"}, {"Midnight City Lights (Extended Version)", "The Night Drivers"},
+                {"Paper Planes", "Lowtide"}, {"Gold Rush", "Amber Fields"}, {"Echoes", "Satellite Hearts"},
+                {"Northern Line", "Commuter"}, {"Glass Houses", "Velvet Static"}};
+        java.util.List<MediaSession.QueueItem> queue = new java.util.ArrayList<>();
+        for (int i = 0; i < songs.length; i++) {
+            queue.add(new MediaSession.QueueItem(new android.media.MediaDescription.Builder()
+                    .setMediaId("q" + i).setTitle(songs[i][0]).setSubtitle(songs[i][1]).build(), 100 + i));
+        }
+        try {
+            sc.getClass().getMethod("setQueue", java.util.List.class).invoke(sc, queue);
+        } catch (Exception e) {
+            System.out.println("No ShadowMediaController.setQueue: " + e);
+        }
 
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
         idle();
         shot(a, "1-menu");
-        // Main menu: Now Playing, Search, Library, My Lists, Up Next, Recently Played, Shuffle, Repeat, Sources, Settings
-        wheel(a, 4); a.onSelect(); idle();
+        // Main menu: Now Playing, Search, Library, Up Next, Recently Played, Shuffle, Repeat, Sources, Settings
+        wheel(a, 3); a.onSelect(); idle();
         shot(a, "2-upnext");
+        wheel(a, 1); a.onSelectLong(); idle(100);   // hold on "Paper Planes": select mode
+        wheel(a, 2); a.onSelect(); idle(100);       // tick "Echoes" too
+        shot(a, "7-select");
+        wheel(a, -10); a.onSelect(); idle(100);     // Remove 2 songs
+        shot(a, "8-removed");
         a.onMenu(); idle();
         wheel(a, 1); a.onSelect(); idle();
         shot(a, "2b-recent");
         a.onMenu(); idle();
-        wheel(a, -5); a.onSelect(); idle();
+        wheel(a, -4); a.onSelect(); idle();
         shot(a, "3-nowplaying");
         a.onSelect(); wheel(a, 2); idle(100);
         shot(a, "4-scrub");
@@ -92,24 +105,14 @@ public class PreviewRenderTest {
         a.onSelect(); wheel(a, 2); idle(100);
         shot(a, "4c-repeat");
         a.onMenu(); idle();
-        wheel(a, 3); a.onSelect(); idle();      // My Lists
-        a.onSelect(); idle();                   // Road Trip
-        shot(a, "7-mylist");
-        wheel(a, 2); a.onSelectLong(); idle();  // hold on song 2 -> options
-        a.onSelect(); idle();                   // Move
-        wheel(a, 2); idle(100);
-        shot(a, "8-moving");
-        a.onSelect(); idle();                   // drop
-        a.onMenu(); idle();
-        a.onMenu(); idle();
-        wheel(a, 6); a.onSelect(); idle();      // Settings
+        wheel(a, 8); a.onSelect(); idle();      // Settings
         a.onSelect(); idle();                   // Theme
         wheel(a, 1); a.onSelect(); idle();      // Black
         shot(a, "5-theme-black");
         a.onMenu(); idle();
         shot(a, "6-settings-black");
         a.onMenu(); idle();
-        wheel(a, -8); a.onSelect(); idle();     // Search
+        wheel(a, -7); a.onSelect(); idle();     // Search
         wheel(a, 4); a.onSelect();              // E
         wheel(a, -2); a.onSelect(); idle(100);  // C
         shot(a, "9-search");

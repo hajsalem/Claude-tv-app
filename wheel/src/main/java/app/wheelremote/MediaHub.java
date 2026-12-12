@@ -597,8 +597,12 @@ final class MediaHub implements MediaSessionManager.OnActiveSessionsChangedListe
 
     /** The queue's name (e.g. the playlist), when the app shares one. */
     String queueTitle() {
-        CharSequence t = current == null ? null : current.getQueueTitle();
-        return t == null ? "" : t.toString();
+        try {
+            CharSequence t = current == null ? null : current.getQueueTitle();
+            return t == null ? "" : t.toString();
+        } catch (RuntimeException e) {
+            return "";
+        }
     }
 
     /** Skip ahead n songs, spaced out so the player keeps up (for Spotify's queue). */

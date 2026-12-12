@@ -31,7 +31,7 @@ import java.util.List;
  * CI uploads them as the "wheel-previews" artifact.
  */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 35, qualifiers = "w400dp-h860dp-xhdpi")
+@Config(sdk = 35, qualifiers = "w400dp-h860dp-xhdpi", shadows = ShadowQueueController.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class PreviewRenderTest {
     static final String OUT = System.getProperty("user.dir") + "/build/previews/";
@@ -66,7 +66,7 @@ public class PreviewRenderTest {
         MediaSessionManager msm = (MediaSessionManager) ctx.getSystemService(Context.MEDIA_SESSION_SERVICE);
         shadowOf(msm).addController(controller);
 
-        // A queue for Up Next (set through reflection: not every Robolectric has setQueue).
+        // A queue for Up Next, served by ShadowQueueController.
         String[][] songs = {{"Sunrise Drive", "Coastal Radio"}, {"Midnight City Lights (Extended Version)", "The Night Drivers"},
                 {"Paper Planes", "Lowtide"}, {"Gold Rush", "Amber Fields"}, {"Echoes", "Satellite Hearts"},
                 {"Northern Line", "Commuter"}, {"Glass Houses", "Velvet Static"}};
@@ -75,11 +75,7 @@ public class PreviewRenderTest {
             queue.add(new MediaSession.QueueItem(new android.media.MediaDescription.Builder()
                     .setMediaId("q" + i).setTitle(songs[i][0]).setSubtitle(songs[i][1]).build(), 100 + i));
         }
-        try {
-            sc.getClass().getMethod("setQueue", java.util.List.class).invoke(sc, queue);
-        } catch (Exception e) {
-            System.out.println("No ShadowMediaController.setQueue: " + e);
-        }
+        ShadowQueueController.queue = queue;
 
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
         idle();

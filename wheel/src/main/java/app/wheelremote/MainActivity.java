@@ -33,7 +33,6 @@ import android.widget.LinearLayout;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.function.IntSupplier;
 
 import app.wheelremote.ScreenView.Item;
 import app.wheelremote.ScreenView.ListPage;
@@ -48,6 +47,7 @@ public class MainActivity extends Activity
     private SharedPreferences prefs;
     private MediaHub hub;
     private SpotifyApi spotify;
+    private ShuffleKeeper keeper;
     private Clicker clicker;
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -59,6 +59,7 @@ public class MainActivity extends Activity
     private ListPage upNextPage, settingsPage, spotifyPage;
 
     private String lastTrackKey = "";
+
     private int battery = -1;
     private long batteryAt;
 
@@ -67,11 +68,12 @@ public class MainActivity extends Activity
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        prefs = getSharedPreferences("settings", MODE_PRIVATE);
-        hub = new MediaHub(this, prefs);
-        spotify = new SpotifyApi(this);
+        Core core = Core.get(this);
+        prefs = core.prefs;
+        hub = core.hub;
+        spotify = core.spotify;
+        keeper = core.shuffle;
         clicker = new Clicker(this);
-        hub.addListener(this);
 
         buildUi();
         buildPages();
@@ -82,13 +84,27 @@ public class MainActivity extends Activity
     @Override
     protected void onStart() {
         super.onStart();
+        hub.addListener(this);
+        keeper.setUi(new ShuffleKeeper.Ui() {
+            @Override
+            public void message(String text) {
+                screen.showMessage(text);
+            }
+
+            @Override
+            public void refresh() {
+                screen.reloadAll();
+            }
+        });
         hub.start();
         screen.reloadAll();
     }
 
     @Override
     protected void onStop() {
-        hub.stop();
+        // The session watch keeps running in the background (see MediaListener).
+        hub.removeListener(this);
+        keeper.setUi(null);
         super.onStop();
     }
 
@@ -382,6 +398,7 @@ public class MainActivity extends Activity
         l.add(toggle("Haptics", "haptics", true));
         l.add(cycle("Wheel speed", "speed", SPEEDS));
         l.add(toggle("Keep screen on", "keep_on", false));
+        l.add(toggle("Keep shuffle on", "keep_shuffle", true));
         l.add(new Item("Spotify Up Next").detail(spotify.isConnected() ? "On" : "Off").arrow()
                 .action(() -> screen.push(spotifyPage)));
         l.add(new Item("Notification access").detail(hub.hasAccess() ? "On" : "Off")
@@ -579,7 +596,10 @@ public class MainActivity extends Activity
             return;
         }
         // The app becomes the playing session a moment later; then switch shuffle on.
-        if (shuffle) main.postDelayed(() -> setShuffle(true), 1200);
+        if (shuffle) {
+            keeper.want();
+            main.postDelayed(() -> keeper.apply(true, false), 1200);
+        }
         screen.push(nowPlaying);
     }
 
@@ -643,7 +663,10 @@ public class MainActivity extends Activity
         Runnable start = () -> spotify.play(uri, offset, (ok, msg) -> {
             if (!ok) spotifyFallback(uri, msg);
         });
-        if (shuffle) spotify.setShuffle(true, (ok, msg) -> start.run());
+        if (shuffle) {
+            keeper.want();
+            spotify.setShuffle(true, (ok, msg) -> start.run());
+        }
         else start.run();
     }
 
@@ -667,9 +690,7 @@ public class MainActivity extends Activity
 
     @Override
     public int shuffle() {
-        int s = hub.shuffle();
-        if (s >= 0) return s;
-        return spotifyActive() ? spotify.shuffle() : -1;
+        return keeper.shuffle();
     }
 
     @Override
@@ -681,22 +702,7 @@ public class MainActivity extends Activity
 
     @Override
     public void setShuffle(boolean on) {
-        if (!hub.hasSession()) {
-            screen.showMessage("Nothing is playing");
-            return;
-        }
-        int want = on ? 1 : 0;
-        if (spotifyActive() && spotify.hasFullAccess() && !hub.supportsShuffle()) {
-            spotify.setShuffle(on, (ok, msg) -> {
-                if (!ok && !hub.setShuffle(on)) screen.showMessage(msg);
-                else if (!ok) checkLater(this::shuffle, want, "shuffle");
-                screen.reloadAll();
-            });
-            return;
-        }
-        if (hub.setShuffle(on)) checkLater(this::shuffle, want, "shuffle");
-        else screen.showMessage(hub.appLabel(hub.currentPackage()) + " doesn't allow shuffle from other apps");
-        screen.reloadAll();
+        keeper.setByUser(on);
     }
 
     @Override
@@ -708,26 +714,16 @@ public class MainActivity extends Activity
         if (spotifyActive() && spotify.hasFullAccess() && !hub.supportsRepeat()) {
             spotify.setRepeat(mode, (ok, msg) -> {
                 if (!ok && !hub.setRepeat(mode)) screen.showMessage(msg);
-                else if (!ok) checkLater(this::repeat, mode, "repeat");
+                else if (!ok) keeper.checkLater(this::repeat, mode, "repeat");
                 screen.reloadAll();
             });
             return;
         }
-        if (hub.setRepeat(mode)) checkLater(this::repeat, mode, "repeat");
+        if (hub.setRepeat(mode)) keeper.checkLater(this::repeat, mode, "repeat");
         else screen.showMessage(hub.appLabel(hub.currentPackage()) + " doesn't allow repeat from other apps");
         screen.reloadAll();
     }
 
-    /** If the app reports a state and it didn't change, say so (some apps ignore requests). */
-    private void checkLater(IntSupplier state, int want, String what) {
-        main.postDelayed(() -> {
-            screen.reloadAll();
-            int now = state.getAsInt();
-            if (now >= 0 && now != want) {
-                screen.showMessage(hub.appLabel(hub.currentPackage()) + " didn't change " + what);
-            }
-        }, 1500);
-    }
 
     // --- MediaHub.Listener --------------------------------------------------------------------
 
@@ -736,7 +732,6 @@ public class MainActivity extends Activity
         String key = hub.trackKey();
         if (!key.equals(lastTrackKey)) {
             lastTrackKey = key;
-            if (spotifyActive() && hub.shuffle() < 0) spotify.refreshModes(screen::reloadAll);
             // Spotify's Web API lags the app a little after a track change.
             if (MediaHub.SPOTIFY.equals(hub.currentPackage()) && spotify.isConnected() && screen.top() == upNextPage) {
                 main.removeCallbacks(spotifyRefresh);

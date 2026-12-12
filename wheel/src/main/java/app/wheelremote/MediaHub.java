@@ -66,6 +66,7 @@ final class MediaHub implements MediaSessionManager.OnActiveSessionsChangedListe
     private boolean started;
 
     private final ArrayList<Track> history = new ArrayList<>();
+    private long lastContextChange;     // uptime of the last song/queue/app change
 
     private Bitmap art;
     private String artKey;
@@ -84,6 +85,13 @@ final class MediaHub implements MediaSessionManager.OnActiveSessionsChangedListe
 
         @Override
         public void onQueueChanged(List<MediaSession.QueueItem> queue) {
+            lastContextChange = SystemClock.uptimeMillis();
+            changed();
+        }
+
+        @Override
+        public void onQueueTitleChanged(CharSequence title) {
+            lastContextChange = SystemClock.uptimeMillis();
             changed();
         }
 
@@ -124,7 +132,11 @@ final class MediaHub implements MediaSessionManager.OnActiveSessionsChangedListe
     }
 
     void addListener(Listener l) {
-        listeners.add(l);
+        if (!listeners.contains(l)) listeners.add(l);
+    }
+
+    void removeListener(Listener l) {
+        listeners.remove(l);
     }
 
     // --- access & lifecycle ---------------------------------------------------------
@@ -281,6 +293,7 @@ final class MediaHub implements MediaSessionManager.OnActiveSessionsChangedListe
             compat = null;
         }
         current = c;
+        lastContextChange = SystemClock.uptimeMillis();
         art = null;
         artKey = null;
         if (current != null) {
@@ -428,6 +441,11 @@ final class MediaHub implements MediaSessionManager.OnActiveSessionsChangedListe
         return 0;
     }
 
+    /** When the song, the queue or the playing app last changed (uptime ms). */
+    long lastContextChange() {
+        return lastContextChange;
+    }
+
     List<Track> history() {
         return Collections.unmodifiableList(history);
     }
@@ -439,6 +457,7 @@ final class MediaHub implements MediaSessionManager.OnActiveSessionsChangedListe
             if (history.isEmpty() || !history.get(0).sameSong(t)) {
                 for (int i = history.size() - 1; i >= 0; i--) if (history.get(i).sameSong(t)) history.remove(i);
                 history.add(0, t);
+                lastContextChange = SystemClock.uptimeMillis();
                 while (history.size() > 100) history.remove(history.size() - 1);
             }
         }

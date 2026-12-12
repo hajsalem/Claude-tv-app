@@ -22,6 +22,11 @@ shows media controls in the notification shade.
   its own shuffle/repeat button (from its notification) is pressed instead. For Spotify,
   the Web API is used when your account is connected (needs Premium). If an app
   ignores the request, a message says so.
+- **Shuffle stays on:** music apps (YouTube Music especially) switch shuffle off when you
+  start another playlist or album. Once you switch shuffle on, Wheel Remote switches it
+  back on after every such reset, including while the app is closed, until you turn it
+  off. Turning shuffle off in the music app itself (without changing what's playing)
+  also counts as turning it off. You can switch this off with *Settings → Keep shuffle on*.
 - **Library:** browse the folders and playlists of the music apps on your phone and play
   them, through the same Android interface Android Auto uses. Many players (podcast apps,
   local music players) allow this. **Spotify and YouTube Music only allow approved apps**
@@ -83,7 +88,9 @@ its *User Management*. If you get "Spotify refused", add your account there.
 | File | What |
 | --- | --- |
 | `MediaHub.java` | Finds the playing app's media session, its metadata, queue, art and controls, plus volume, shuffle and repeat. |
-| `MediaListener.java` | Empty notification listener; it only exists so access can be granted. |
+| `MediaListener.java` | Notification listener: needed for access, and keeps the session watch running in the background. |
+| `Core.java` | Shared hub, Spotify and shuffle objects for the screen and the background listener. |
+| `ShuffleKeeper.java` | Shuffle across sources, and keeping it on when an app resets it on a new playlist. |
 | `SpotifyApi.java` | Optional Spotify Web API: sign-in (PKCE), queue, playlists, play, shuffle/repeat. |
 | `LibraryBrowser.java` | Browses other apps' libraries through `MediaBrowserService`. |
 | `ClickWheelView.java` | The wheel: turns angle into steps and taps into buttons; drawing. |

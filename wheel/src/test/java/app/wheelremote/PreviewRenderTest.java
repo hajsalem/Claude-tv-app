@@ -77,6 +77,12 @@ public class PreviewRenderTest {
         }
         ShadowQueueController.queue = queue;
 
+        ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString(WorkoutPanel.KEY_TEXT,
+                "PUSH DAY · Week 3\n\nWarm-up: 5 min row, band pull-aparts 2 × 15\n\n"
+                + "1. Bench press 4 × 6 @ 80 kg (rest 2 min)\n2. Incline DB press 3 × 10 @ 26 kg\n"
+                + "3. Overhead press 3 × 8 @ 45 kg\n4. Cable flyes 3 × 12\n5. Lateral raises 4 × 15\n"
+                + "6. Triceps pushdown 3 × 12\n7. Dips 2 × max\n\nFinisher: 10 min incline walk\n"
+                + "Notes: add 2.5 kg to bench if all sets felt easy.").apply();
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
         idle();
         shot(a, "1-menu");
@@ -112,6 +118,10 @@ public class PreviewRenderTest {
         wheel(a, 4); a.onSelect();              // E
         wheel(a, -2); a.onSelect(); idle(100);  // C
         shot(a, "9-search");
+        java.lang.reflect.Field wf = MainActivity.class.getDeclaredField("workout");
+        wf.setAccessible(true);
+        ((WorkoutPanel) wf.get(a)).setEditing(true); idle(100);
+        shot(a, "10-workout-edit");
     }
 
     static void wheel(MainActivity a, int steps) { for (int i = 0; i < Math.abs(steps); i++) a.onWheel(steps > 0 ? 1 : -1); }

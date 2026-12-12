@@ -48,11 +48,12 @@ import app.wheelremote.ScreenView.Item;
 import app.wheelremote.ScreenView.ListPage;
 
 public class MainActivity extends Activity
-        implements MediaHub.Listener, ClickWheelView.Listener, ScreenView.Status, NowPlayingPage.Modes {
+        implements MediaHub.Listener, ClickWheelView.Listener, ScreenView.Status, NowPlayingPage.Modes, WorkoutPanel.Listener {
 
     private static final String[] LEVELS = {"Low", "Medium", "High"};
     private static final String[] SPEEDS = {"Slow", "Normal", "Fast"};
     private static final String[] LAYOUTS = {"Low", "Centered"};
+    private static final String[] TEXT_SIZES = {"Small", "Medium", "Large"};
     private static final int[] STEPS_PER_REV = {14, 20, 28};
 
     private SharedPreferences prefs;
@@ -66,6 +67,7 @@ public class MainActivity extends Activity
     private LinearLayout root;
     private ScreenView screen;
     private ClickWheelView wheel;
+    private WorkoutPanel workout;
     private boolean lowLayout = true;
 
     private NowPlayingPage nowPlaying;
@@ -123,6 +125,7 @@ public class MainActivity extends Activity
         hub.removeListener(this);
         keeper.setUi(null);
         trimmer.setUi(null);
+        workout.save();
         super.onStop();
     }
 
@@ -140,7 +143,8 @@ public class MainActivity extends Activity
 
     @Override
     public void onBackPressed() {
-        if (!screen.back()) super.onBackPressed();
+        if (workout.isEditing()) workout.setEditing(false);
+        else if (!screen.back()) super.onBackPressed();
     }
 
     private void handleIntent(Intent intent) {
@@ -160,6 +164,12 @@ public class MainActivity extends Activity
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        // The workout card fills the room above the player when it's switched on.
+        workout = new WorkoutPanel(this, prefs, this);
+        LinearLayout.LayoutParams wkp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        wkp.bottomMargin = dp(14);
+        root.addView(workout, wkp);
 
         screen = new ScreenView(this);
         screen.setStatus(this);
@@ -183,7 +193,8 @@ public class MainActivity extends Activity
             if (Build.VERSION.SDK_INT >= 30) {
                 Insets i = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
                 top = i.top;
-                bottom = i.bottom;
+                // While the workout is being edited, stay above the keyboard.
+                bottom = Math.max(i.bottom, insets.getInsets(WindowInsets.Type.ime()).bottom);
             } else {
                 top = insets.getSystemWindowInsetTop();
                 bottom = insets.getSystemWindowInsetBottom();
@@ -194,6 +205,16 @@ public class MainActivity extends Activity
         });
     }
 
+    // --- WorkoutPanel.Listener ----------------------------------------------------------------
+
+    @Override
+    public void onWorkoutEditing(boolean editing) {
+        // Typing needs the room: the player steps aside until Done.
+        screen.setVisibility(editing ? View.GONE : View.VISIBLE);
+        wheel.setVisibility(editing ? View.GONE : View.VISIBLE);
+        root.requestApplyInsets();
+    }
+
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
@@ -202,6 +223,11 @@ public class MainActivity extends Activity
         Theme theme = Theme.get(prefs.getInt("theme", 0));
         screen.setTheme(theme);
         wheel.setTheme(theme);
+        workout.setTheme(theme);
+        workout.setTextSizeLevel(prefs.getInt("workout_size", 1));
+        boolean workoutOn = prefs.getBoolean("workout_on", true);
+        if (!workoutOn) workout.setEditing(false);
+        workout.setVisibility(workoutOn ? View.VISIBLE : View.GONE);
         root.setBackgroundColor(theme.body);
         Window w = getWindow();
         w.getDecorView().setBackgroundColor(theme.body);
@@ -221,7 +247,8 @@ public class MainActivity extends Activity
             d.setSystemUiVisibility(theme.lightBody ? (vis | flags) : (vis & ~flags));
         }
 
-        applyLayout(prefs.getInt("layout", 0) == 0);
+        // With the workout card above, the player always sits at the bottom.
+        applyLayout(workoutOn || prefs.getInt("layout", 0) == 0);
 
         clicker.sound = prefs.getBoolean("sound", true);
         clicker.haptics = prefs.getBoolean("haptics", true);
@@ -578,7 +605,11 @@ public class MainActivity extends Activity
         l.add(cycle("Click volume", "click_volume", LEVELS));
         l.add(toggle("Haptics", "haptics", true));
         l.add(cycle("Wheel speed", "speed", SPEEDS));
-        l.add(cycleFrom0("Layout", "layout", LAYOUTS));
+        l.add(prefs.getBoolean("workout_on", true)
+                ? new Item("Layout").detail("Low").sub("Workout card is on")
+                : cycleFrom0("Layout", "layout", LAYOUTS));
+        l.add(toggle("Workout card", "workout_on", true));
+        l.add(cycle("Workout text", "workout_size", TEXT_SIZES));
         l.add(toggle("Keep screen on", "keep_on", false));
         l.add(toggle("Keep shuffle on", "keep_shuffle", true));
         l.add(new Item("Spotify Up Next").detail(spotify.isConnected() ? "On" : "Off").arrow()

@@ -66,6 +66,12 @@ shows media controls in the notification shade.
     YouTube Music);
   - Spotify songs and playlists, with your account connected;
   - matches in Recently Played.
+- **Workout card:** your workout regimen as plain text, in a card above the player on the
+  same screen, so the whole player stays in view while you train. Scroll it with your
+  finger; **Edit** opens it for typing (the player steps aside for the keyboard) and
+  **Done** saves it on the phone. It takes the theme's colours. *Settings → Workout card*
+  turns it off, and *Workout text* sets the text size. While it's on, the player sits at
+  the bottom of the screen.
 - **Sources:** follow whatever is playing (the default), or stick to one app.
 - **Themes:** Classic White, Black, Silver, Red, Blue and Midnight (dark screen).
 - **Settings:** click sound on/off and volume, haptics, wheel speed, layout (Low puts
@@ -122,6 +128,7 @@ its *User Management*. If you get "Spotify refused", add your account there.
 | `ScreenView.java` | The screen: bezel, status bar, menu lists, marquee text, slide transitions. |
 | `NowPlayingPage.java` | The Now Playing screen, with volume and scrubbing. |
 | `Clicker.java` | Synthesised click sounds (SoundPool) and haptics. |
+| `WorkoutPanel.java` | The workout card above the player: scrollable text with in-place editing. |
 | `Theme.java` | Colour themes. |
 | `MainActivity.java` | Glue: menus, settings, Spotify sign-in redirect. |
 

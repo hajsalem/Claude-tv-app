@@ -42,6 +42,7 @@ public class MainActivity extends Activity
 
     private static final String[] LEVELS = {"Low", "Medium", "High"};
     private static final String[] SPEEDS = {"Slow", "Normal", "Fast"};
+    private static final String[] LAYOUTS = {"Low", "Centered"};
     private static final int[] STEPS_PER_REV = {14, 20, 28};
 
     private SharedPreferences prefs;
@@ -56,6 +57,7 @@ public class MainActivity extends Activity
     private LinearLayout root;
     private ScreenView screen;
     private ClickWheelView wheel;
+    private boolean lowLayout = true;
 
     private NowPlayingPage nowPlaying;
     private ListPage upNextPage, settingsPage, spotifyPage;
@@ -159,9 +161,7 @@ public class MainActivity extends Activity
 
         wheel = new ClickWheelView(this);
         wheel.setListener(this);
-        LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        wp.topMargin = dp(20);
-        root.addView(wheel, wp);
+        root.addView(wheel, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         FrameLayout frame = new FrameLayout(this);
         frame.addView(root, new FrameLayout.LayoutParams(
@@ -180,7 +180,8 @@ public class MainActivity extends Activity
                 top = insets.getSystemWindowInsetTop();
                 bottom = insets.getSystemWindowInsetBottom();
             }
-            v.setPadding(side, top + extra, side, bottom + extra);
+            // Low layout: screen and wheel sit at the bottom, within easy reach of a thumb.
+            v.setPadding(side, top + extra, side, bottom + (lowLayout ? dp(6) : extra));
             return insets;
         });
     }
@@ -212,6 +213,8 @@ public class MainActivity extends Activity
             d.setSystemUiVisibility(theme.lightBody ? (vis | flags) : (vis & ~flags));
         }
 
+        applyLayout(prefs.getInt("layout", 0) == 0);
+
         clicker.sound = prefs.getBoolean("sound", true);
         clicker.haptics = prefs.getBoolean("haptics", true);
         clicker.setVolumeLevel(prefs.getInt("click_volume", 1));
@@ -219,6 +222,18 @@ public class MainActivity extends Activity
 
         if (prefs.getBoolean("keep_on", false)) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    /** Low: everything at the bottom, free space on top. Centered: the wheel fills the middle. */
+    private void applyLayout(boolean low) {
+        lowLayout = low;
+        root.setGravity(low ? Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL : Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams wp = low
+                ? new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
+        wp.topMargin = dp(low ? 14 : 20);
+        wheel.setLayoutParams(wp);
+        root.requestApplyInsets();
     }
 
     private static int clamp(int v, int lo, int hi) {
@@ -415,6 +430,7 @@ public class MainActivity extends Activity
         l.add(cycle("Click volume", "click_volume", LEVELS));
         l.add(toggle("Haptics", "haptics", true));
         l.add(cycle("Wheel speed", "speed", SPEEDS));
+        l.add(cycleFrom0("Layout", "layout", LAYOUTS));
         l.add(toggle("Keep screen on", "keep_on", false));
         l.add(toggle("Keep shuffle on", "keep_shuffle", true));
         l.add(new Item("Spotify Up Next").detail(spotify.isConnected() ? "On" : "Off").arrow()
@@ -428,6 +444,16 @@ public class MainActivity extends Activity
         boolean on = prefs.getBoolean(key, def);
         return new Item(label).detail(on ? "On" : "Off").action(() -> {
             prefs.edit().putBoolean(key, !prefs.getBoolean(key, def)).apply();
+            applySettings();
+            screen.reloadAll();
+        });
+    }
+
+    /** Like cycle(), for settings whose default is the first value. */
+    private Item cycleFrom0(String label, String key, String[] values) {
+        int v = clamp(prefs.getInt(key, 0), 0, values.length - 1);
+        return new Item(label).detail(values[v]).action(() -> {
+            prefs.edit().putInt(key, (clamp(prefs.getInt(key, 0), 0, values.length - 1) + 1) % values.length).apply();
             applySettings();
             screen.reloadAll();
         });

@@ -92,6 +92,20 @@ public class ClickWheelView extends View {
         stepsPerRev = Math.max(8, n);
     }
 
+    /** Fills the height it's given; when free to choose, it's about as tall as it is wide. */
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        int w = MeasureSpec.getSize(widthSpec);
+        int h;
+        if (MeasureSpec.getMode(heightSpec) == MeasureSpec.EXACTLY) {
+            h = MeasureSpec.getSize(heightSpec);
+        } else {
+            h = (int) (w * 0.94f);
+            if (MeasureSpec.getMode(heightSpec) == MeasureSpec.AT_MOST) h = Math.min(h, MeasureSpec.getSize(heightSpec));
+        }
+        setMeasuredDimension(w, h);
+    }
+
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
         cx = w / 2f;

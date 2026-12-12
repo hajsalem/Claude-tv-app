@@ -61,7 +61,9 @@ shows media controls in the notification shade.
   - While a list plays, *Keep shuffle on* steps aside so the order holds.
 - **Sources:** follow whatever is playing (the default), or stick to one app.
 - **Themes:** Classic White, Black, Silver, Red, Blue and Midnight (dark screen).
-- **Settings:** click sound on/off and volume, haptics, wheel speed, keep screen on.
+- **Settings:** click sound on/off and volume, haptics, wheel speed, layout (Low puts
+  the screen and wheel at the bottom, within reach of your thumb; Centered is the original
+  layout), keep screen on.
 
 The click sounds are synthesised by the app itself (`Clicker.java`). No sound files are
 copied from any device.

@@ -34,6 +34,9 @@ public class ClickWheelView extends View {
         void onPlayPause();
 
         void onSelect();
+
+        /** Centre button held down. */
+        void onSelectLong();
     }
 
     private static final int NONE = 0, MENU = 1, NEXT = 2, PLAY = 3, PREV = 4, CENTER = 5;
@@ -51,6 +54,16 @@ public class ClickWheelView extends View {
     private double accum;
     private double travel;
     private boolean scrolling;
+    private boolean longFired;
+
+    private final Runnable longPress = () -> {
+        if (downZone == CENTER) {
+            longFired = true;
+            pressedZone = NONE;
+            invalidate();
+            if (listener != null) listener.onSelectLong();
+        }
+    };
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -104,6 +117,8 @@ public class ClickWheelView extends View {
                     return false;
                 }
                 pressedZone = downZone;
+                longFired = false;
+                if (downZone == CENTER) postDelayed(longPress, 550);
                 lastAngle = Math.atan2(y - cy, x - cx);
                 accum = 0;
                 travel = 0;
@@ -140,12 +155,14 @@ public class ClickWheelView extends View {
                 return true;
             }
             case MotionEvent.ACTION_UP: {
-                int zone = scrolling ? NONE : downZone;
+                removeCallbacks(longPress);
+                int zone = scrolling || longFired ? NONE : downZone;
                 reset();
                 if (zone != NONE) fire(zone);
                 return true;
             }
             case MotionEvent.ACTION_CANCEL:
+                removeCallbacks(longPress);
                 reset();
                 return true;
         }

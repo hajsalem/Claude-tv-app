@@ -14,6 +14,8 @@ final class Core {
     final MediaHub hub;
     final SpotifyApi spotify;
     final ShuffleKeeper shuffle;
+    final MyLists lists;
+    final ListPlayer player;
 
     private Core(Context ctx) {
         Context app = ctx.getApplicationContext();
@@ -21,6 +23,9 @@ final class Core {
         hub = new MediaHub(app, prefs);
         spotify = new SpotifyApi(app);
         shuffle = new ShuffleKeeper(hub, spotify, prefs);
+        lists = new MyLists(app);
+        player = new ListPlayer(hub, spotify, shuffle);
+        shuffle.setPlayer(player);
     }
 
     /** Call on the main thread. */

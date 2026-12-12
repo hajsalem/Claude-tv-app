@@ -30,6 +30,12 @@ final class NowPlayingPage extends ScreenView.Page {
         void setShuffle(boolean on);
 
         void setRepeat(int mode);
+
+        /** "List 1 · 3 of 12" while one of My Lists plays, else null. */
+        String listLabel();
+
+        /** Centre button held on Now Playing: add the song to a list. */
+        void addCurrentToList();
     }
 
     private static final int VOLUME = 0, SCRUB = 1, SHUFFLE = 2, REPEAT = 3;
@@ -129,6 +135,14 @@ final class NowPlayingPage extends ScreenView.Page {
     }
 
     @Override
+    boolean onSelectLong() {
+        if (!hub.hasSession() || hub.title().isEmpty()) return false;
+        backToVolume();
+        modes.addCurrentToList();
+        return true;
+    }
+
+    @Override
     void onHide() {
         backToVolume();
     }
@@ -182,8 +196,11 @@ final class NowPlayingPage extends ScreenView.Page {
         float topBase = r.top + pad + small;
         int idx = hub.queueIndex();
         float ix = r.left + pad;
-        if (idx > 0) {
-            String pos = idx + " of " + hub.queue().size();
+        String listLabel = modes.listLabel();
+        if (listLabel != null || idx > 0) {
+            String pos = listLabel != null ? listLabel : idx + " of " + hub.queue().size();
+            float room = r.width() * 0.6f;
+            pos = android.text.TextUtils.ellipsize(pos, v.regular, room, android.text.TextUtils.TruncateAt.END).toString();
             c.drawText(pos, ix, topBase, v.regular);
             ix += v.regular.measureText(pos) + small * 0.7f;
         }

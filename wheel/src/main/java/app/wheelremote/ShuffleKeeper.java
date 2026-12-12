@@ -28,6 +28,7 @@ final class ShuffleKeeper implements MediaHub.Listener {
     private final SharedPreferences prefs;
     private final Handler main = new Handler(Looper.getMainLooper());
     private Ui ui;
+    private ListPlayer player;      // while one of My Lists plays, its order wins
 
     private String lastTrackKey = "";
     private int seenShuffle = -1;
@@ -39,6 +40,10 @@ final class ShuffleKeeper implements MediaHub.Listener {
         this.spotify = spotify;
         this.prefs = prefs;
         hub.addListener(this);
+    }
+
+    void setPlayer(ListPlayer p) {
+        player = p;
     }
 
     /** The visible screen, for messages; null when the app isn't open. */
@@ -132,6 +137,11 @@ final class ShuffleKeeper implements MediaHub.Listener {
     private void watch() {
         int now = shuffle();
         long ctx = hub.lastContextChange();
+        if (player != null && player.isActive()) {
+            seenShuffle = now;
+            lastContextSeen = ctx;
+            return;
+        }
         boolean contextChanged = ctx != lastContextSeen;
         lastContextSeen = ctx;
         long t = SystemClock.uptimeMillis();
@@ -148,6 +158,7 @@ final class ShuffleKeeper implements MediaHub.Listener {
 
     private void keepOn() {
         if (!wanted() || !hub.hasSession() || shuffle() != 0) return;
+        if (player != null && player.isActive()) return;
         long t = SystemClock.uptimeMillis();
         long ctx = hub.lastContextChange();
         if (offSeenAt > 0 && Math.abs(offSeenAt - ctx) > 4000 && t - offSeenAt < 15000) {

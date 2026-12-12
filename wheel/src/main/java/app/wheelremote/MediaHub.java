@@ -263,7 +263,7 @@ final class MediaHub implements MediaSessionManager.OnActiveSessionsChangedListe
         setCurrent(best);
     }
 
-    private MediaController find(String pkg) {
+    MediaController find(String pkg) {
         for (MediaController c : sessions) if (pkg.equals(c.getPackageName())) return c;
         return null;
     }
@@ -399,6 +399,12 @@ final class MediaHub implements MediaSessionManager.OnActiveSessionsChangedListe
         return currentPackage() + "|" + title() + "|" + artist();
     }
 
+    /** The playing song's spotify:track URI, if the app reports one as its media id. */
+    String spotifyUri() {
+        String id = meta(MediaMetadata.METADATA_KEY_MEDIA_ID);
+        return id.startsWith("spotify:track:") || id.startsWith("spotify:episode:") ? id : null;
+    }
+
     long duration() {
         MediaMetadata m = metadata();
         return m == null ? 0 : Math.max(0, m.getLong(MediaMetadata.METADATA_KEY_DURATION));
@@ -453,7 +459,7 @@ final class MediaHub implements MediaSessionManager.OnActiveSessionsChangedListe
     private void onTrackMaybeChanged() {
         String title = title();
         if (!title.isEmpty()) {
-            Track t = new Track(title, artist(), currentPackage());
+            Track t = new Track(title, artist(), currentPackage(), spotifyUri());
             if (history.isEmpty() || !history.get(0).sameSong(t)) {
                 for (int i = history.size() - 1; i >= 0; i--) if (history.get(i).sameSong(t)) history.remove(i);
                 history.add(0, t);
@@ -565,6 +571,30 @@ final class MediaHub implements MediaSessionManager.OnActiveSessionsChangedListe
         if (c == null) return;
         for (int i = 0; i < n; i++) {
             main.postDelayed(() -> c.getTransportControls().skipToNext(), i * 350L);
+        }
+    }
+
+    /**
+     * Ask an app to find and play a song by name (what voice assistants use). Uses the
+     * app's running session, or launches it with a play-from-search intent.
+     */
+    boolean playFromSearch(String pkg, String query) {
+        MediaController c = pkg == null ? current : find(pkg);
+        if (c != null) {
+            c.getTransportControls().playFromSearch(query, new android.os.Bundle());
+            return true;
+        }
+        if (pkg == null) return false;
+        android.content.Intent i = new android.content.Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                .setPackage(pkg)
+                .putExtra(android.app.SearchManager.QUERY, query)
+                .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/audio")
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            ctx.startActivity(i);
+            return true;
+        } catch (RuntimeException e) {
+            return false;
         }
     }
 

@@ -44,6 +44,21 @@ shows media controls in the notification shade.
     (*Settings → Spotify Up Next*) and the queue is read from Spotify's Web API instead.
     Selecting a song there skips forward to it.
 - **Recently Played:** every song the app has seen play since it was opened.
+- **My Lists:** your own numbered song lists, played in the order you set.
+  - **Add a song:** hold the centre button on any song (Now Playing, Up Next,
+    Recently Played, Spotify playlists, Library) and pick a list or *New list*.
+  - **Reorder:** in a list, hold the centre button on a song → *Move*. Turn the wheel
+    to move it, press the centre to drop it, or press Menu to cancel. *Remove from list*
+    and *Play from here* are in the same place. *Rename* and *Delete list* are at the
+    bottom of each list.
+  - **Playing:** a list of only Spotify songs, with your account connected (Premium),
+    is handed to Spotify as an exact song list, so it plays in order without gaps.
+    Anything else, including YouTube Music, is **best effort**: Wheel Remote asks the
+    app for one song at a time by name and asks for the next just before the current
+    one ends. Expect a short gap between songs and an occasional wrong match (a live
+    version, say). If you start other music yourself, the list stops. Next and Previous
+    on the wheel move through the list.
+  - While a list plays, *Keep shuffle on* steps aside so the order holds.
 - **Sources:** follow whatever is playing (the default), or stick to one app.
 - **Themes:** Classic White, Black, Silver, Red, Blue and Midnight (dark screen).
 - **Settings:** click sound on/off and volume, haptics, wheel speed, keep screen on.
@@ -90,6 +105,8 @@ its *User Management*. If you get "Spotify refused", add your account there.
 | `MediaHub.java` | Finds the playing app's media session, its metadata, queue, art and controls, plus volume, shuffle and repeat. |
 | `MediaListener.java` | Notification listener: needed for access, and keeps the session watch running in the background. |
 | `Core.java` | Shared hub, Spotify and shuffle objects for the screen and the background listener. |
+| `MyLists.java` | The user's own song lists, saved as JSON. |
+| `ListPlayer.java` | Plays a list in order: whole list to Spotify, or song by song (best effort). |
 | `ShuffleKeeper.java` | Shuffle across sources, and keeping it on when an app resets it on a new playlist. |
 | `SpotifyApi.java` | Optional Spotify Web API: sign-in (PKCE), queue, playlists, play, shuffle/repeat. |
 | `LibraryBrowser.java` | Browses other apps' libraries through `MediaBrowserService`. |

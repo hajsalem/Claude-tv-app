@@ -65,17 +65,25 @@ public class PreviewRenderTest {
         MediaSessionManager msm = (MediaSessionManager) ctx.getSystemService(Context.MEDIA_SESSION_SERVICE);
         shadowOf(msm).addController(controller);
 
+        MyLists lists = Core.get(ctx).lists;
+        MyLists.MyList road = lists.create();
+        road.name = "Road Trip";
+        String[][] songs = {{"Sunrise Drive", "Coastal Radio"}, {"Paper Planes", "Lowtide"},
+                {"Gold Rush", "Amber Fields"}, {"Echoes", "Satellite Hearts"}, {"Northern Line", "Commuter"}};
+        for (String[] x : songs) road.songs.add(new MyLists.Song(x[0], x[1], MediaHub.YT_MUSIC, null));
+        lists.save();
+
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
         idle();
         shot(a, "1-menu");
-        // Main menu: Now Playing, Library, Up Next, Recently Played, Shuffle, Repeat, Sources, Settings
-        wheel(a, 2); a.onSelect(); idle();
+        // Main menu: Now Playing, Library, My Lists, Up Next, Recently Played, Shuffle, Repeat, Sources, Settings
+        wheel(a, 3); a.onSelect(); idle();
         shot(a, "2-upnext");
         a.onMenu(); idle();
         wheel(a, 1); a.onSelect(); idle();
         shot(a, "2b-recent");
         a.onMenu(); idle();
-        wheel(a, -3); a.onSelect(); idle();
+        wheel(a, -4); a.onSelect(); idle();
         shot(a, "3-nowplaying");
         a.onSelect(); wheel(a, 2); idle(100);
         shot(a, "4-scrub");
@@ -84,7 +92,17 @@ public class PreviewRenderTest {
         a.onSelect(); wheel(a, 2); idle(100);
         shot(a, "4c-repeat");
         a.onMenu(); idle();
-        wheel(a, 7); a.onSelect(); idle();      // Settings
+        wheel(a, 2); a.onSelect(); idle();      // My Lists
+        a.onSelect(); idle();                   // Road Trip
+        shot(a, "7-mylist");
+        wheel(a, 2); a.onSelectLong(); idle();  // hold on song 2 -> options
+        a.onSelect(); idle();                   // Move
+        wheel(a, 2); idle(100);
+        shot(a, "8-moving");
+        a.onSelect(); idle();                   // drop
+        a.onMenu(); idle();
+        a.onMenu(); idle();
+        wheel(a, 6); a.onSelect(); idle();      // Settings
         a.onSelect(); idle();                   // Theme
         wheel(a, 1); a.onSelect(); idle();      // Black
         shot(a, "5-theme-black");

@@ -57,6 +57,16 @@ public class ScreenView extends View {
         void onSelect() {
         }
 
+        /** Centre button held. Returns true if it did something. */
+        boolean onSelectLong() {
+            return false;
+        }
+
+        /** Menu/back pressed. Return true to handle it here instead of leaving the page. */
+        boolean onBack() {
+            return false;
+        }
+
         void onShow() {
         }
 
@@ -74,6 +84,7 @@ public class ScreenView extends View {
         boolean arrow;
         boolean playing;
         Runnable action;
+        Runnable holdAction;
 
         Item(String label) {
             this.label = label == null ? "" : label;
@@ -101,6 +112,12 @@ public class ScreenView extends View {
 
         Item action(Runnable r) {
             action = r;
+            return this;
+        }
+
+        /** What holding the centre button on this row does. */
+        Item onHold(Runnable r) {
+            holdAction = r;
             return this;
         }
     }
@@ -181,6 +198,18 @@ public class ScreenView extends View {
                 Runnable a = items.get(sel).action;
                 if (a != null) a.run();
             }
+        }
+
+        @Override
+        boolean onSelectLong() {
+            if (sel >= 0 && sel < items.size()) {
+                Runnable a = items.get(sel).holdAction;
+                if (a != null) {
+                    a.run();
+                    return true;
+                }
+            }
+            return false;
         }
 
         @Override
@@ -293,6 +322,23 @@ public class ScreenView extends View {
         Page p = top();
         if (p != null) p.onSelect();
         invalidate();
+    }
+
+    public boolean onSelectLong() {
+        Page p = top();
+        boolean done = p != null && p.onSelectLong();
+        invalidate();
+        return done;
+    }
+
+    /** Menu/back: the page may handle it (e.g. cancel a move), else go up a level. */
+    public boolean back() {
+        Page p = top();
+        if (p != null && p.onBack()) {
+            invalidate();
+            return true;
+        }
+        return pop();
     }
 
     public void showMessage(String text) {

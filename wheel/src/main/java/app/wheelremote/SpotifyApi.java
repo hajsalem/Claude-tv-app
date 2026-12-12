@@ -382,6 +382,22 @@ final class SpotifyApi {
         });
     }
 
+    /** Play exactly these songs, in this order, starting at `offset`. */
+    void playUris(List<String> uris, int offset, Done done) {
+        io.execute(() -> {
+            try {
+                JSONArray arr = new JSONArray();
+                for (String u : uris) arr.put(u);
+                JSONObject body = new JSONObject().put("uris", arr);
+                if (offset > 0) body.put("offset", new JSONObject().put("position", offset));
+                withDevice("PUT", API + "/me/player/play", body);
+                main.post(() -> done.done(true, null));
+            } catch (Exception e) {
+                main.post(() -> done.done(false, friendly(e)));
+            }
+        });
+    }
+
     void setShuffle(boolean on, Done done) {
         io.execute(() -> {
             try {
@@ -495,7 +511,8 @@ final class SpotifyApi {
         } else if (o.optJSONObject("show") != null) {     // podcast episode
             by = o.optJSONObject("show").optString("name", "");
         }
-        return new Track(name, by, MediaHub.SPOTIFY);
+        String uri = o.optString("uri", "");
+        return new Track(name, by, MediaHub.SPOTIFY, uri.isEmpty() ? null : uri);
     }
 
     /** Authenticated Web API call. Returns null for empty responses (204). */

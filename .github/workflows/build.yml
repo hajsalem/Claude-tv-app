@@ -24,20 +24,37 @@ jobs:
         run: |
           chmod +x gradlew
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          ./gradlew --no-daemon assembleRelease
+          ./gradlew --no-daemon :app:assembleRelease :wheel:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk claude-tv.apk
+          cp wheel/build/outputs/apk/release/wheel-release.apk wheel-remote.apk
+
+      - name: Render Wheel Remote previews
+        continue-on-error: true
+        run: ./gradlew --no-daemon :wheel:testDebugUnitTest
 
       - uses: actions/upload-artifact@v4
         with:
           name: claude-tv-apk
           path: claude-tv.apk
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-remote-apk
+          path: wheel-remote.apk
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wheel-previews
+          path: wheel/build/previews/
+          if-no-files-found: ignore
+
       - name: Publish as the "latest" release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --cleanup-tag --yes || true
-          gh release create latest claude-tv.apk \
+          gh release create latest claude-tv.apk wheel-remote.apk \
             --target "$GITHUB_SHA" \
-            --title "Claude TV (build ${{ github.run_number }})" \
-            --notes "Built from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. Sideload claude-tv.apk on your Android TV."
+            --title "Claude TV + Wheel Remote (build ${{ github.run_number }})" \
+            --notes "Built from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. claude-tv.apk is for Android TV; wheel-remote.apk is the click-wheel music remote for phones."

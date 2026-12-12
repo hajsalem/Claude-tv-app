@@ -66,12 +66,18 @@ shows media controls in the notification shade.
     YouTube Music);
   - Spotify songs and playlists, with your account connected;
   - matches in Recently Played.
-- **Workout card:** your workout regimen as plain text, in a card above the player on the
-  same screen, so the whole player stays in view while you train. Scroll it with your
-  finger; **Edit** opens it for typing (the player steps aside for the keyboard) and
-  **Done** saves it on the phone. It takes the theme's colours. *Settings → Workout card*
-  turns it off, and *Workout text* sets the text size. While it's on, the player sits at
-  the bottom of the screen.
+- **Workout card:** your workouts as plain text, in a card above the player on the same
+  screen, so the whole player stays in view while you train.
+  - **Several workouts:** tap the name at the top (e.g. *Push day ▾*) to switch, or pick
+    *New workout…* for Push, Pull, Leg day, Upper, Lower, Full body, Cardio, Core,
+    Mobility, Rest day or a name of your own. Rename and Delete are in the same menu.
+  - **Tick off exercises:** one exercise per line; tap a line to tick it (it's crossed
+    out) or untick it. Lines starting with `#` are headings. The top shows "3 of 8 done";
+    *Reset* clears the ticks, and a new day starts every workout with nothing ticked.
+  - **Edit:** opens the text for typing (the player steps aside for the keyboard);
+    **Done** or Back saves it on the phone.
+  - *Settings → Workout card* turns it off, and *Workout text* sets the text size. While
+    it's on, the player sits at the bottom of the screen.
 - **Sources:** follow whatever is playing (the default), or stick to one app.
 - **Themes:** Classic White, Black, Silver, Red, Blue and Midnight (dark screen).
 - **Settings:** click sound on/off and volume, haptics, wheel speed, layout (Low puts
@@ -128,7 +134,8 @@ its *User Management*. If you get "Spotify refused", add your account there.
 | `ScreenView.java` | The screen: bezel, status bar, menu lists, marquee text, slide transitions. |
 | `NowPlayingPage.java` | The Now Playing screen, with volume and scrubbing. |
 | `Clicker.java` | Synthesised click sounds (SoundPool) and haptics. |
-| `WorkoutPanel.java` | The workout card above the player: scrollable text with in-place editing. |
+| `WorkoutPanel.java` | The workout card above the player: tick-off lines, workout switching, in-place editing. |
+| `Workouts.java` | The saved workouts and today's ticks. |
 | `Theme.java` | Colour themes. |
 | `MainActivity.java` | Glue: menus, settings, Spotify sign-in redirect. |
 

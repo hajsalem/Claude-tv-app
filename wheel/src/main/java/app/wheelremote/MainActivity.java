@@ -120,6 +120,12 @@ public class MainActivity extends Activity
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        workout.onResume();
+    }
+
+    @Override
     protected void onStop() {
         // The session watch keeps running in the background (see MediaListener).
         hub.removeListener(this);
@@ -213,6 +219,11 @@ public class MainActivity extends Activity
         screen.setVisibility(editing ? View.GONE : View.VISIBLE);
         wheel.setVisibility(editing ? View.GONE : View.VISIBLE);
         root.requestApplyInsets();
+    }
+
+    @Override
+    public void onWorkoutTick() {
+        clicker.press();
     }
 
     private int dp(float v) {

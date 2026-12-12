@@ -77,12 +77,16 @@ public class PreviewRenderTest {
         }
         ShadowQueueController.queue = queue;
 
-        ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString(WorkoutPanel.KEY_TEXT,
-                "PUSH DAY · Week 3\n\nWarm-up: 5 min row, band pull-aparts 2 × 15\n\n"
-                + "1. Bench press 4 × 6 @ 80 kg (rest 2 min)\n2. Incline DB press 3 × 10 @ 26 kg\n"
-                + "3. Overhead press 3 × 8 @ 45 kg\n4. Cable flyes 3 × 12\n5. Lateral raises 4 × 15\n"
-                + "6. Triceps pushdown 3 × 12\n7. Dips 2 × max\n\nFinisher: 10 min incline walk\n"
-                + "Notes: add 2.5 kg to bench if all sets felt easy.").apply();
+        Workouts wk = new Workouts(ctx.getSharedPreferences("settings", Context.MODE_PRIVATE));
+        wk.current().name = "Push day";
+        wk.setText("# Warm-up\n5 min row\nBand pull-aparts 2 × 15\n\n# Main\n"
+                + "Bench press 4 × 6 @ 80 kg\nIncline DB press 3 × 10 @ 26 kg\nOverhead press 3 × 8 @ 45 kg\n"
+                + "Cable flyes 3 × 12\nLateral raises 4 × 15\nTriceps pushdown 3 × 12\n\n# Finisher\n10 min incline walk");
+        wk.toggle("5 min row");
+        wk.toggle("Band pull-aparts 2 × 15");
+        wk.add("Pull day");
+        wk.add("Cardio");
+        wk.select(0);
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
         idle();
         shot(a, "1-menu");
@@ -122,6 +126,15 @@ public class PreviewRenderTest {
         wf.setAccessible(true);
         ((WorkoutPanel) wf.get(a)).setEditing(true); idle(100);
         shot(a, "10-workout-edit");
+        // The text typed must survive Done and a fresh load (it once didn't).
+        WorkoutPanel panel = (WorkoutPanel) wf.get(a);
+        java.lang.reflect.Field ef = WorkoutPanel.class.getDeclaredField("editText");
+        ef.setAccessible(true);
+        ((android.widget.EditText) ef.get(panel)).append("\nFace pulls 3 × 15");
+        panel.setEditing(false); idle(100);
+        String saved = new Workouts(ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)).current().text;
+        org.junit.Assert.assertTrue("workout text not saved: " + saved, saved.endsWith("Face pulls 3 × 15"));
+        shot(a, "11-workout-ticks");
     }
 
     static void wheel(MainActivity a, int steps) { for (int i = 0; i < Math.abs(steps); i++) a.onWheel(steps > 0 ? 1 : -1); }

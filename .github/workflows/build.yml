@@ -54,7 +54,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --cleanup-tag --yes || true
-          gh release create latest claude-tv.apk wheel-remote.apk \
+          files="claude-tv.apk wheel-remote.apk"
+          if ls wheel/build/previews/*.png >/dev/null 2>&1; then
+            (cd wheel/build/previews && zip -q ../../../wheel-previews.zip *.png)
+            files="$files wheel-previews.zip"
+          fi
+          gh release create latest $files \
             --target "$GITHUB_SHA" \
             --title "Claude TV + Wheel Remote (build ${{ github.run_number }})" \
             --notes "Built from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. claude-tv.apk is for Android TV; wheel-remote.apk is the click-wheel music remote for phones."

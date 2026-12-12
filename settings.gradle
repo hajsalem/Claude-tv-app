@@ -14,4 +14,3 @@ dependencyResolutionManagement {
 }
 rootProject.name = "ClaudeTV"
 include ':app'
-include ':wheel'

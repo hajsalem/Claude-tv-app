@@ -3,10 +3,6 @@
 A personal Android TV app for [claude.ai](https://claude.ai): fullscreen, launches from
 the TV home screen, and is driven entirely by the remote.
 
-This repo also contains **[ClickWheel](wheel/README.md)**, a phone app with a
-click-wheel interface that controls Spotify, YouTube Music or any other app playing music.
-CI builds both and attaches both APKs to the latest release.
-
 ## What it does
 
 - **Native-feeling launcher tile** – shows up on the Android TV / Google TV home row,

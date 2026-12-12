@@ -24,48 +24,13 @@ jobs:
         run: |
           chmod +x gradlew
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          ./gradlew --no-daemon :app:assembleRelease :wheel:assemblePersonal
+          ./gradlew --no-daemon :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk claude-tv.apk
-          cp wheel/build/outputs/apk/personal/wheel-personal.apk wheel-remote.apk
-
-      # The Google Play bundle, signed with the private upload key from the repo's secrets.
-      - name: Build Google Play bundle
-        env:
-          UPLOAD_KEYSTORE_B64: ${{ secrets.UPLOAD_KEYSTORE_B64 }}
-          UPLOAD_STORE_PASSWORD: ${{ secrets.UPLOAD_STORE_PASSWORD }}
-          UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
-          UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
-        run: |
-          if [ -z "$UPLOAD_KEYSTORE_B64" ]; then
-            echo "No upload key in the repo secrets: skipping the Google Play bundle."
-            exit 0
-          fi
-          export UPLOAD_KEYSTORE="$RUNNER_TEMP/upload.jks"
-          echo "$UPLOAD_KEYSTORE_B64" | base64 -d > "$UPLOAD_KEYSTORE"
-          ./gradlew --no-daemon :wheel:bundleRelease
-          cp wheel/build/outputs/bundle/release/wheel-release.aab clickwheel-play.aab
-          rm -f "$UPLOAD_KEYSTORE"
-
-      - name: Render ClickWheel previews
-        continue-on-error: true
-        run: ./gradlew --no-daemon :wheel:testDebugUnitTest
 
       - uses: actions/upload-artifact@v4
         with:
           name: claude-tv-apk
           path: claude-tv.apk
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wheel-remote-apk
-          path: wheel-remote.apk
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: wheel-previews
-          path: wheel/build/previews/
-          if-no-files-found: ignore
 
       - name: Publish as the "latest" release
         env:
@@ -73,16 +38,11 @@ jobs:
         run: |
           gh release delete latest --cleanup-tag --yes || true
           sleep 5   # let GitHub finish removing the old tag, or the new release can stay a draft
-          files="claude-tv.apk wheel-remote.apk"
-          if [ -f clickwheel-play.aab ]; then files="$files clickwheel-play.aab"; fi
-          if ls wheel/build/previews/*.png >/dev/null 2>&1; then
-            (cd wheel/build/previews && zip -q ../../../wheel-previews.zip *.png)
-            files="$files wheel-previews.zip"
-          fi
+          files="claude-tv.apk"
           gh release create latest $files \
             --target "$GITHUB_SHA" \
-            --title "Claude TV + ClickWheel (build ${{ github.run_number }})" \
-            --notes "Built from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. claude-tv.apk is for Android TV; wheel-remote.apk is the click-wheel music remote for phones (everything unlocked); clickwheel-play.aab, when present, is the Google Play upload."
+            --title "Claude TV (build ${{ github.run_number }})" \
+            --notes "Built from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. claude-tv.apk is for Android TV."
           # If publishing raced the tag deletion anyway, publish the leftover draft.
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '[.[] | select(.draft)][0].id // empty')
           if [ -n "$id" ]; then gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -f tag_name=latest > /dev/null; fi

@@ -340,6 +340,7 @@ final class NowPlayingPage extends ScreenView.Page {
             float w = v.regular.measureText(options[i]) + small * 1.6f;
             box.set(right - w, top, right, top + h);
             if (i == selected) {
+                v.fill.setColor(0xFF000000);
                 v.fill.setShader(new LinearGradient(0, box.top, 0, box.bottom, t.hlTop, t.hlBottom, Shader.TileMode.CLAMP));
                 c.drawRoundRect(box, h / 2, h / 2, v.fill);
                 v.fill.setShader(null);
@@ -412,6 +413,7 @@ final class NowPlayingPage extends ScreenView.Page {
 
     private void bar(ScreenView v, Canvas c, float x0, float x1, float y, float h, float frac, Theme t) {
         box.set(x0, y, x1, y + h);
+        v.fill.setColor(0xFF000000);
         v.fill.setShader(new LinearGradient(0, y, 0, y + h,
                 ClickWheelView.darken(t.barTrack, 0.08f), ClickWheelView.lighten(t.barTrack, 0.3f), Shader.TileMode.CLAMP));
         c.drawRoundRect(box, h / 2, h / 2, v.fill);

@@ -564,6 +564,7 @@ public class ScreenView extends View {
             float y0 = r.top + (i - page.top) * rowH;
             boolean selected = i == page.sel;
             if (selected) {
+                fill.setColor(0xFF000000);     // opaque: the paint's alpha also applies to the gradient
                 fill.setShader(new LinearGradient(0, y0, 0, y0 + rowH, theme.hlTop, theme.hlBottom, Shader.TileMode.CLAMP));
                 c.drawRect(r.left, y0, right, y0 + rowH, fill);
                 fill.setShader(null);
